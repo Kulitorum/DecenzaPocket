@@ -48,7 +48,7 @@ elseif(IOS)
     enable_language(Swift)
     # Qt 6.12.1 puts "-idirafter <include>" on Qt6::Platform for every language
     # (qtbase/cmake/QtPlatformTargetHelpers.cmake:29-30), and swiftc rejects it.
-    # Keep it off Swift. QTBUG: to be filed.
+    # Keep it off Swift (QTBUG-153091).
     get_target_property(_pocket_platform_opts Qt6::Platform INTERFACE_COMPILE_OPTIONS)
     if(_pocket_platform_opts)
         list(TRANSFORM _pocket_platform_opts
