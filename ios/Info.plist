@@ -10,6 +10,8 @@
     <string>DecenzaPocket</string>
     <key>CFBundleIdentifier</key>
     <string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+    <key>PocketAppGroup</key>
+    <string>$(POCKET_APP_GROUP)</string>
     <key>CFBundleName</key>
     <string>DecenzaPocket</string>
     <key>CFBundlePackageType</key>
@@ -21,7 +23,7 @@
     <key>LSRequiresIPhoneOS</key>
     <true/>
     <key>MinimumOSVersion</key>
-    <string>17.0</string>
+    <string>$(IPHONEOS_DEPLOYMENT_TARGET)</string>
     <key>UILaunchStoryboardName</key>
     <string>LaunchScreen</string>
     <key>UISupportedInterfaceOrientations</key>
@@ -38,11 +40,9 @@
         <string>UIInterfaceOrientationLandscapeRight</string>
     </array>
     <key>NSCameraUsageDescription</key>
-    <string>This app does not use the camera.</string>
+    <string>The camera scans the remote-access QR code on Decenza's Network card.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>This app does not use the microphone.</string>
-    <key>NSLocalNetworkUsageDescription</key>
-    <string>This app discovers Decenza instances on your local network.</string>
     <key>ITSAppUsesNonExemptEncryption</key>
     <false/>
 </dict>

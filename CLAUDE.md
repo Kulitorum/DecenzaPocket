@@ -4,12 +4,12 @@ Companion phone app for Decenza espresso machine controller. iOS + Android only.
 
 ## Development Environment
 
-- **Qt version**: 6.10.2
-- **Qt path (Windows)**: `C:/Qt/6.10.2/msvc2022_64`
+- **Qt version**: the one in `qt-version.txt`, the only place it is written. CMake and both
+  release workflows read it; never write the number anywhere else.
 - **C++ standard**: C++17
 - **Related projects**:
-  - Decenza (tablet app): `C:\CODE\Decenza`
-  - AWS backend: `C:\CODE\decenza.coffee`
+  - Decenza (tablet app): https://github.com/Kulitorum/Decenza. Pocket talks only to its
+    Remote Web Access route (`/api/pocket/status`, `POST /api/power/wake|sleep`, `/web/`).
 - **IMPORTANT**: Use relative paths (e.g., `src/main.cpp`) to avoid edit errors
 
 ## Build

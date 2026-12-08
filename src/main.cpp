@@ -1,7 +1,5 @@
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
-#include <QQmlContext>
-#include <QQuickStyle>
 #include <QQuickWindow>
 #include <QSslSocket>
 #include <QKeyEvent>
@@ -10,15 +8,10 @@
 #include <QDir>
 #include <QDebug>
 
-#include "core/settings.h"
+#include <QtWebView/QtWebView>
+
 #include "core/nativebridge.h"
-#include "core/notificationmanager.h"
-#include "network/discovery.h"
-#include "network/decenzaclient.h"
-#include "network/relayclient.h"
-#include "network/connectionmanager.h"
-#include "network/remotecontrolclient.h"
-#include "version.h"
+#include "core/qmlsingletons.h"
 
 int main(int argc, char *argv[])
 {
@@ -36,12 +29,12 @@ int main(int argc, char *argv[])
         if (QByteArray(argv[i]) != "--ss") continue;
         QByteArray spec(argv[i + 1]);
         int scale = 3;
-        const int at = spec.indexOf('@');
+        const qsizetype at = spec.indexOf('@');
         if (at > 0) {
             scale = qMax(1, spec.mid(at + 1).toInt());
             spec = spec.left(at);
         }
-        const int x = spec.indexOf('x');
+        const qsizetype x = spec.indexOf('x');
         if (x <= 0) break;
         bool wOk = false, hOk = false;
         const int w = spec.left(x).toInt(&wOk);
@@ -53,6 +46,7 @@ int main(int argc, char *argv[])
         break;
     }
 
+    QtWebView::initialize();  // before the application object, as Qt WebView requires
     QGuiApplication app(argc, argv);
     app.setOrganizationName("Decenza");
     app.setApplicationName("DecenzaPocket");
@@ -62,39 +56,27 @@ int main(int argc, char *argv[])
              << "build:" << QSslSocket::sslLibraryBuildVersionString()
              << "runtime:" << QSslSocket::sslLibraryVersionString();
 
-    QQuickStyle::setStyle("Material");
-
-    Settings settings;
-    Discovery discovery;
-    DecenzaClient localClient(&settings);
-    RelayClient remoteClient(&settings);
-    RemoteControlClient remoteControl(remoteClient.socket());
-    ConnectionManager connection(&settings, &remoteClient);
+    PocketClient pocket;
     NotificationManager notifications;
-
-    // Ready notifications from relay
-    QObject::connect(&remoteClient, &RelayClient::readyNotification,
+    QObject::connect(&pocket, &PocketClient::readyReached,
                      &notifications, &NotificationManager::playReadySound);
+    QObject::connect(&pocket, &PocketClient::pairedChanged, &pocket, [&pocket] {
+        if (pocket.isPaired())
+            NativeBridge::requestNotificationPermission();
+    });
+    QObject::connect(&app, &QGuiApplication::applicationStateChanged, &pocket,
+                     [&pocket](Qt::ApplicationState state) {
+        pocket.setActive(state == Qt::ApplicationActive);
+    });
 
-    // Forward binary WebSocket messages to remote control client
-    QObject::connect(&remoteClient, &RelayClient::binaryMessageReceived,
-                     &remoteControl, &RemoteControlClient::handleBinaryMessage);
-
-    // Save theme data when fetched from the local server
-    QObject::connect(&localClient, &DecenzaClient::themeReceived,
-                     &settings, &Settings::setThemeData);
-
+    WebViewSizing webViewSizing;
+    ThemeSync themeSync(pocket.webSession());
+    PocketForeign::s_instance = &pocket;
+    NotificationsForeign::s_instance = &notifications;
+    WebViewSizingForeign::s_instance = &webViewSizing;
+    DecenzaThemeForeign::s_instance = &themeSync;
     QQmlApplicationEngine engine;
-    engine.addImageProvider("remoteframe", new RemoteFrameProvider(&remoteControl));
-    engine.rootContext()->setContextProperty("RemoteControl", &remoteControl);
-    engine.rootContext()->setContextProperty("Settings", &settings);
-    engine.rootContext()->setContextProperty("Discovery", &discovery);
-    engine.rootContext()->setContextProperty("Client", &localClient);
-    engine.rootContext()->setContextProperty("Connection", &connection);
-    engine.rootContext()->setContextProperty("Notifications", &notifications);
-    engine.rootContext()->setContextProperty("AppVersion", QStringLiteral(VERSION_STRING));
-    engine.addImportPath(QStringLiteral("qrc:/qml"));
-    engine.load(QUrl(QStringLiteral("qrc:/qml/Main.qml")));
+    engine.loadFromModule("DecenzaPocket", "Main");
 
     if (engine.rootObjects().isEmpty())
         return -1;
@@ -171,10 +153,9 @@ int main(int argc, char *argv[])
         }
     }
 
-    // Sync pairing data to native platform storage for widget access
-    if (settings.isPaired()) {
-        NativeBridge::syncPairingData(settings.pairedDeviceId(), settings.pairingToken());
-    }
+    if (pocket.isPaired())
+        NativeBridge::requestNotificationPermission();
+    pocket.setActive(app.applicationState() == Qt::ApplicationActive);
 
     return app.exec();
 }
