@@ -16,8 +16,16 @@ configure_file(
     @ONLY
 )
 
-find_package(Qt6 6.8 REQUIRED COMPONENTS
-    Core Gui Qml Quick QuickControls2 Network WebSockets Multimedia Svg
+# qt-version.txt is the only place the Qt version is written; CI reads it too.
+file(READ "${CMAKE_SOURCE_DIR}/qt-version.txt" POCKET_QT_VERSION)
+string(STRIP "${POCKET_QT_VERSION}" POCKET_QT_VERSION)
+if(NOT POCKET_QT_VERSION MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+$")
+    message(FATAL_ERROR "qt-version.txt must hold one Qt version as MAJOR.MINOR.PATCH; got '${POCKET_QT_VERSION}'.")
+endif()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/qt-version.txt")
+
+find_package(Qt6 ${POCKET_QT_VERSION} REQUIRED COMPONENTS
+    Core Gui Qml Quick QuickControls2 Network WebSockets Multimedia Svg WebView
 )
 
 qt_standard_project_setup(REQUIRES 6.8)
@@ -88,7 +96,7 @@ target_include_directories(DecenzaPocket PRIVATE
 
 target_link_libraries(DecenzaPocket PRIVATE
     Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2
-    Qt6::Network Qt6::WebSockets Qt6::Multimedia Qt6::Svg
+    Qt6::Network Qt6::WebSockets Qt6::Multimedia Qt6::Svg Qt6::WebView
 )
 
 set_target_properties(DecenzaPocket PROPERTIES

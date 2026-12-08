@@ -54,15 +54,26 @@ jobs:
           echo "build_code=$NEXT" >> $GITHUB_OUTPUT
           echo "Version code bumped: $CURRENT -> $NEXT"
 
+      - name: Read app version
+        run: |
+          VERSION=$(grep -oE 'project\(DecenzaPocket VERSION [0-9]+\.[0-9]+\.[0-9]+' CMakeLists.txt | awk '{print $3}')
+          test -n "$VERSION"
+          echo "APP_VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      # qt-version.txt is the only place the Qt version is written.
+      - name: Read the Qt version
+        id: qt
+        run: echo "version=$(tr -d '[:space:]' < qt-version.txt)" >> "$GITHUB_OUTPUT"
+
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
         with:
-          version: '6.10.2'
+          version: ${{ steps.qt.outputs.version }}
           target: 'ios'
           arch: 'ios'
-          modules: 'qtshadertools qtmultimedia qtwebsockets qtimageformats'
+          modules: 'qtshadertools qtmultimedia qtwebsockets qtimageformats qtwebview'
           cache: true
-          cache-key-prefix: 'qt-ios-v1'
+          cache-key-prefix: 'qt-ios-${{ steps.qt.outputs.version }}'
 
       - name: Set up ccache
         uses: hendrikmuhs/ccache-action@v1.2.23
@@ -289,6 +300,27 @@ jobs:
             -exportOptionsPlist $RUNNER_TEMP/ExportOptions.plist \
             -exportPath $RUNNER_TEMP/export \
             -allowProvisioningUpdates
+
+      # App Store-signed, so it installs only through TestFlight or the App Store,
+      # never by sideloading. Kept with the release, as Decenza does.
+      - name: Upload IPA to GitHub Release
+        if: ${{ inputs.upload_to_appstore == true || startsWith(github.ref, 'refs/tags/v') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          else
+            TAG="v${{ env.APP_VERSION }}"
+          fi
+          # The Android job may create the release first; lose that race quietly.
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            gh release create "$TAG" --title "DecenzaPocket $TAG" --generate-notes \
+              || gh release view "$TAG" > /dev/null
+          fi
+          IPA_NAME="DecenzaPocket_v${{ env.APP_VERSION }}_ios.ipa"
+          cp "$RUNNER_TEMP/export/DecenzaPocket.ipa" "$RUNNER_TEMP/$IPA_NAME"
+          gh release upload "$TAG" "$RUNNER_TEMP/$IPA_NAME" --clobber
 
       - name: Upload to App Store Connect
         if: ${{ inputs.upload_to_appstore == true || startsWith(github.ref, 'refs/tags/v') }}
