@@ -10,14 +10,13 @@
 #include <QDir>
 #include <QDebug>
 
-#include "core/settings.h"
+#include <QtWebView/QtWebView>
+#include <QtQml/qqml.h>
+
 #include "core/nativebridge.h"
 #include "core/notificationmanager.h"
-#include "network/discovery.h"
-#include "network/decenzaclient.h"
-#include "network/relayclient.h"
-#include "network/connectionmanager.h"
-#include "network/remotecontrolclient.h"
+#include "network/pocketclient.h"
+#include "pairing/qrscanner.h"
 #include "version.h"
 
 int main(int argc, char *argv[])
@@ -53,6 +52,7 @@ int main(int argc, char *argv[])
         break;
     }
 
+    QtWebView::initialize();  // before the application object, as Qt WebView requires
     QGuiApplication app(argc, argv);
     app.setOrganizationName("Decenza");
     app.setApplicationName("DecenzaPocket");
@@ -64,33 +64,24 @@ int main(int argc, char *argv[])
 
     QQuickStyle::setStyle("Material");
 
-    Settings settings;
-    Discovery discovery;
-    DecenzaClient localClient(&settings);
-    RelayClient remoteClient(&settings);
-    RemoteControlClient remoteControl(remoteClient.socket());
-    ConnectionManager connection(&settings, &remoteClient);
+    PocketClient pocket;
     NotificationManager notifications;
-
-    // Ready notifications from relay
-    QObject::connect(&remoteClient, &RelayClient::readyNotification,
+    QObject::connect(&pocket, &PocketClient::readyReached,
                      &notifications, &NotificationManager::playReadySound);
+    QObject::connect(&pocket, &PocketClient::pairedChanged, &pocket, [&pocket] {
+        if (pocket.isPaired())
+            NativeBridge::requestNotificationPermission();
+    });
+    QObject::connect(&app, &QGuiApplication::applicationStateChanged, &pocket,
+                     [&pocket](Qt::ApplicationState state) {
+        pocket.setActive(state == Qt::ApplicationActive);
+    });
 
-    // Forward binary WebSocket messages to remote control client
-    QObject::connect(&remoteClient, &RelayClient::binaryMessageReceived,
-                     &remoteControl, &RemoteControlClient::handleBinaryMessage);
-
-    // Save theme data when fetched from the local server
-    QObject::connect(&localClient, &DecenzaClient::themeReceived,
-                     &settings, &Settings::setThemeData);
-
+    qmlRegisterType<QrScanner>("DecenzaPocket", 1, 0, "QrScanner");
+    qmlRegisterUncreatableType<PocketClient>("DecenzaPocket", 1, 0, "PocketClient",
+                                             QStringLiteral("Use the Pocket context property"));
     QQmlApplicationEngine engine;
-    engine.addImageProvider("remoteframe", new RemoteFrameProvider(&remoteControl));
-    engine.rootContext()->setContextProperty("RemoteControl", &remoteControl);
-    engine.rootContext()->setContextProperty("Settings", &settings);
-    engine.rootContext()->setContextProperty("Discovery", &discovery);
-    engine.rootContext()->setContextProperty("Client", &localClient);
-    engine.rootContext()->setContextProperty("Connection", &connection);
+    engine.rootContext()->setContextProperty("Pocket", &pocket);
     engine.rootContext()->setContextProperty("Notifications", &notifications);
     engine.rootContext()->setContextProperty("AppVersion", QStringLiteral(VERSION_STRING));
     engine.addImportPath(QStringLiteral("qrc:/qml"));
@@ -171,10 +162,9 @@ int main(int argc, char *argv[])
         }
     }
 
-    // Sync pairing data to native platform storage for widget access
-    if (settings.isPaired()) {
-        NativeBridge::syncPairingData(settings.pairedDeviceId(), settings.pairingToken());
-    }
+    if (pocket.isPaired())
+        NativeBridge::requestNotificationPermission();
+    pocket.setActive(app.applicationState() == Qt::ApplicationActive);
 
     return app.exec();
 }

@@ -6,7 +6,5 @@
     <array>
         <string>group.io.github.kulitorum.decenzapocket</string>
     </array>
-    <key>aps-environment</key>
-    <string>production</string>
 </dict>
 </plist>

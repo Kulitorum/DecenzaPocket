@@ -1,4 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="pocket_app_name">Decenza Pocket</string>
     <string name="widget_description">Toggle Decenza machine power</string>
+    <string name="widget_unreachable">Offline</string>
+    <string name="widget_sign_in">Open Pocket to sign in</string>
+    <string name="widget_relink">Scan new code</string>
+    <string name="widget_pair">Open Pocket to pair</string>
+    <string name="channel_warmup">Warm-up</string>
+    <string name="channel_ready">Machine ready</string>
+    <string name="notification_sending">Sending to Decenza…</string>
+    <string name="notification_waking">Waking the machine…</string>
+    <string name="notification_warming">Warming up · %1$.0f °C</string>
+    <string name="notification_minutes_left">~%1$d min</string>
+    <string name="notification_ready_title">Your machine is ready</string>
+    <string name="notification_ready_text">Decenza reports the DE1 is up to temperature.</string>
 </resources>

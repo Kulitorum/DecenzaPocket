@@ -1,5 +1,8 @@
 #include "notificationmanager.h"
-#include <QDebug>
+
+namespace {
+constexpr char kEnabledKey[] = "notifications/readySound";
+}
 
 NotificationManager::NotificationManager(QObject* parent)
     : QObject(parent)
@@ -8,18 +11,21 @@ NotificationManager::NotificationManager(QObject* parent)
     m_sound.setVolume(1.0);
 }
 
+bool NotificationManager::isEnabled() const
+{
+    return m_settings.value(kEnabledKey, true).toBool();
+}
+
 void NotificationManager::setEnabled(bool enabled)
 {
-    if (m_enabled != enabled) {
-        m_enabled = enabled;
-        emit enabledChanged();
-    }
+    if (isEnabled() == enabled)
+        return;
+    m_settings.setValue(kEnabledKey, enabled);
+    emit enabledChanged();
 }
 
 void NotificationManager::playReadySound()
 {
-    if (m_enabled) {
-        qDebug() << "NotificationManager: Playing ready sound";
+    if (isEnabled())
         m_sound.play();
-    }
 }

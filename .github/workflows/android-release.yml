@@ -74,8 +74,13 @@ jobs:
           cache: true
           cache-key-prefix: 'qt-android-${{ steps.qt.outputs.version }}'
 
-      - name: Install Android NDK
+      - name: Install Android NDK and compile platform
         run: |
+          # The compile platform is stated once, in CMakeLists.txt.
+          PLATFORM=$(grep -oP 'QT_ANDROID_COMPILE_SDK_VERSION "\K[^"]+' CMakeLists.txt)
+          echo "Compile platform: $PLATFORM"
+          yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;$PLATFORM"
+
           # Build with the NDK Qt was built with, read from Qt's own record. Qt 6.12.1
           # moved to r30, and an APK packed with an older NDK's libc++_shared cannot load
           # libQt6Multimedia (Decenza #2243). No fallback version: a guess is what shipped there.
@@ -138,11 +143,6 @@ jobs:
           echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > $RUNNER_TEMP/keystore.jks
           echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/keystore.jks" >> $GITHUB_ENV
 
-      - name: Decode google-services.json
-        env:
-          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
-        run: echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > android/google-services.json
-
       - name: Configure CMake
         run: |
           mkdir -p build
@@ -170,13 +170,7 @@ jobs:
           echo "=== All AAB files ==="
           find build -name "*.aab" -type f 2>/dev/null || true
 
-          # Look for versioned APK first (from build.gradle hook)
-          APK_PATH=$(find build -name "DecenzaPocket_${VERSION}.apk" -type f 2>/dev/null | head -1)
-
-          # Fallback: signed APK
-          if [ -z "$APK_PATH" ]; then
-            APK_PATH=$(find build -name "*-release-signed.apk" -type f 2>/dev/null | head -1)
-          fi
+          APK_PATH=$(find build -name "*-release-signed.apk" -type f 2>/dev/null | head -1)
 
           # Last resort: unsigned APK
           if [ -z "$APK_PATH" ]; then

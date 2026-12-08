@@ -38,11 +38,9 @@
         <string>UIInterfaceOrientationLandscapeRight</string>
     </array>
     <key>NSCameraUsageDescription</key>
-    <string>This app does not use the camera.</string>
+    <string>The camera scans the remote-access QR code on Decenza's Network card.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>This app does not use the microphone.</string>
-    <key>NSLocalNetworkUsageDescription</key>
-    <string>This app discovers Decenza instances on your local network.</string>
     <key>ITSAppUsesNonExemptEncryption</key>
     <false/>
 </dict>

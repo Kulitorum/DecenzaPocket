@@ -14,6 +14,7 @@ targets:
         excludes:
           - "project.yml"
           - "PowerWidget.xcodeproj"
+      - path: ../Shared  # also compiled into the app (CMakeLists.txt)
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.kulitorum.decenzapocket.PowerWidget

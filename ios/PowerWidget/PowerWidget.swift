@@ -1,6 +1,6 @@
-import WidgetKit
-import SwiftUI
 import AppIntents
+import SwiftUI
+import WidgetKit
 
 // MARK: - Toggle Intent
 
@@ -9,22 +9,16 @@ struct TogglePowerIntent: AppIntent {
     static var description = IntentDescription("Toggles the espresso machine on or off")
 
     func perform() async throws -> some IntentResult {
-        guard SharedState.isPaired else {
-            return .result()
-        }
-
-        let currentState = SharedState.isAwake
-        let command: PowerCommand = currentState ? .sleep : .wake
-
-        await withCheckedContinuation { continuation in
-            WebSocketCommand.send(command) { success in
-                if success {
-                    SharedState.isAwake = !currentState
-                }
-                continuation.resume()
+        let wake = PocketStore.widgetState != "awake"
+        let outcome = await PocketAPI.power(wake: wake)
+        PocketStore.widgetState = PocketAPI.widgetState(outcome, awake: wake)
+        if case .ok = outcome {
+            if wake, case .ok(let status) = await PocketAPI.status() {
+                ReadyEstimate.schedule(averageWarmupSec: status["averageWarmupSec"] as? Int)
+            } else if !wake {
+                ReadyEstimate.cancel()
             }
         }
-
         return .result()
     }
 }
@@ -32,18 +26,35 @@ struct TogglePowerIntent: AppIntent {
 // MARK: - Timeline Provider
 
 struct PowerTimelineProvider: TimelineProvider {
+    private static let refreshInterval: TimeInterval = 15 * 60  // a request; iOS rations reloads
+
     func placeholder(in context: Context) -> PowerEntry {
-        PowerEntry(date: Date(), isAwake: false)
+        PowerEntry(date: Date(), state: "asleep", readyAt: nil)
     }
 
     func getSnapshot(in context: Context, completion: @escaping (PowerEntry) -> Void) {
-        completion(PowerEntry(date: Date(), isAwake: SharedState.isAwake))
+        completion(PowerEntry(date: Date(), state: PocketStore.widgetState, readyAt: PocketStore.readyAt))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<PowerEntry>) -> Void) {
-        let entry = PowerEntry(date: Date(), isAwake: SharedState.isAwake)
-        let timeline = Timeline(entries: [entry], policy: .never)
-        completion(timeline)
+        Task {
+            let outcome = await PocketAPI.status()
+            var awake = false
+            if case .ok(let status) = outcome {
+                awake = status["isAwake"] as? Bool ?? false
+                if !awake { ReadyEstimate.cancel() }
+            }
+            let state = PocketAPI.widgetState(outcome, awake: awake)
+            PocketStore.widgetState = state
+
+            let now = Date()
+            var entries = [PowerEntry(date: now, state: state, readyAt: PocketStore.readyAt)]
+            if let readyAt = PocketStore.readyAt, readyAt > now, state == "awake" {
+                entries.append(PowerEntry(date: readyAt, state: state, readyAt: readyAt))
+            }
+            completion(Timeline(entries: entries,
+                                policy: .after(now.addingTimeInterval(Self.refreshInterval))))
+        }
     }
 }
 
@@ -51,7 +62,25 @@ struct PowerTimelineProvider: TimelineProvider {
 
 struct PowerEntry: TimelineEntry {
     let date: Date
-    let isAwake: Bool
+    let state: String
+    let readyAt: Date?
+
+    var caption: String? {
+        switch state {
+        case "awake":
+            guard let readyAt else { return nil }
+            return date >= readyAt ? "Should be ready"
+                : "Ready ~" + readyAt.formatted(date: .omitted, time: .shortened)
+        case "asleep": return nil
+        case "unreachable": return "Offline"
+        case "signin": return "Open Pocket to sign in"
+        case "relink": return "Scan new code"
+        default: return "Open Pocket to pair"
+        }
+    }
+
+    // States only Pocket can resolve open Pocket instead of toggling power.
+    var togglesPower: Bool { ["awake", "asleep", "unreachable"].contains(state) }
 }
 
 // MARK: - Widget View
@@ -60,12 +89,28 @@ struct PowerWidgetView: View {
     var entry: PowerEntry
 
     var body: some View {
-        Button(intent: TogglePowerIntent()) {
-            Image(entry.isAwake ? "WidgetOn" : "WidgetOff")
-                .resizable()
-                .aspectRatio(contentMode: .fit)
+        ZStack(alignment: .bottom) {
+            if entry.togglesPower {
+                Button(intent: TogglePowerIntent()) { icon }
+                    .buttonStyle(.plain)
+            } else {
+                icon
+            }
+            if let caption = entry.caption {
+                Text(caption)
+                    .font(.caption2.bold())
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Color(red: 0.10, green: 0.10, blue: 0.18).opacity(0.8), in: Capsule())
+            }
         }
-        .buttonStyle(.plain)
+    }
+
+    private var icon: some View {
+        Image(entry.state == "awake" ? "WidgetOn" : "WidgetOff")
+            .resizable()
+            .aspectRatio(contentMode: .fit)
     }
 }
 

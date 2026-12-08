@@ -25,37 +25,53 @@ endif()
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/qt-version.txt")
 
 find_package(Qt6 ${POCKET_QT_VERSION} REQUIRED COMPONENTS
-    Core Gui Qml Quick QuickControls2 Network WebSockets Multimedia Svg WebView
+    Core Gui Qml Quick QuickControls2 Network Multimedia Svg WebView
 )
 
 qt_standard_project_setup(REQUIRES 6.8)
 
 set(SOURCES
     src/main.cpp
-    src/core/settings.h
-    src/core/settings.cpp
-    src/network/discovery.h
-    src/network/discovery.cpp
-    src/network/decenzaclient.h
-    src/network/decenzaclient.cpp
+    src/core/nativebridge.h
     src/core/notificationmanager.h
     src/core/notificationmanager.cpp
-    src/network/relayclient.h
-    src/network/relayclient.cpp
-    src/network/connectionmanager.h
-    src/network/connectionmanager.cpp
-    src/network/remotecontrolclient.h
-    src/network/remotecontrolclient.cpp
-    src/core/nativebridge.h
+    src/network/pocketclient.h
+    src/network/pocketclient.cpp
+    src/pairing/qrscanner.h
+    src/pairing/qrscanner.cpp
 )
 
 if(ANDROID)
     list(APPEND SOURCES src/core/nativebridge_android.cpp)
 elseif(IOS)
-    list(APPEND SOURCES src/core/nativebridge_ios.mm)
+    # The store and ready estimate in ios/Shared are compiled into the widget too (project.yml).
+    enable_language(Swift)
+    list(APPEND SOURCES
+        src/core/nativebridge_ios.mm
+        ios/PocketBridge.swift
+        ios/Shared/PocketStore.swift
+        ios/Shared/ReadyEstimate.swift
+    )
 else()
     list(APPEND SOURCES src/core/nativebridge_stub.cpp)
 endif()
+
+# QR decoding for pairing. Readers only: Pocket never draws a code.
+include(FetchContent)
+set(ZXING_READERS ON CACHE BOOL "" FORCE)
+set(ZXING_WRITERS OFF CACHE STRING "" FORCE)
+set(ZXING_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(ZXING_C_API OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(
+    zxing
+    GIT_REPOSITORY https://github.com/zxing-cpp/zxing-cpp.git
+    GIT_TAG v2.3.0
+    GIT_SHALLOW TRUE
+)
+set(_pocket_shared_libs ${BUILD_SHARED_LIBS})
+set(BUILD_SHARED_LIBS OFF)
+FetchContent_MakeAvailable(zxing)
+set(BUILD_SHARED_LIBS ${_pocket_shared_libs})
 
 qt_add_executable(DecenzaPocket ${SOURCES})
 
@@ -80,13 +96,11 @@ qt_add_resources(DecenzaPocket "qml"
         qml/qmldir
         qml/Main.qml
         qml/Theme.qml
-        qml/StatusCard.qml
-        qml/PowerButton.qml
-        qml/ConnectionIndicator.qml
+        qml/PocketButton.qml
         qml/PairingPage.qml
+        qml/MainPage.qml
         qml/SettingsPage.qml
         qml/BottomBar.qml
-        qml/RemoteControlPage.qml
 )
 
 target_include_directories(DecenzaPocket PRIVATE
@@ -96,18 +110,20 @@ target_include_directories(DecenzaPocket PRIVATE
 
 target_link_libraries(DecenzaPocket PRIVATE
     Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2
-    Qt6::Network Qt6::WebSockets Qt6::Multimedia Qt6::Svg Qt6::WebView
+    Qt6::Network Qt6::Multimedia Qt6::Svg Qt6::WebView
+    ZXing::ZXing
 )
 
 set_target_properties(DecenzaPocket PROPERTIES
     MACOSX_BUNDLE TRUE
     WIN32_EXECUTABLE TRUE
     QT_ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_SOURCE_DIR}/android"
+    # The only place the compile platform is written; android/build.gradle and CI read it.
+    QT_ANDROID_COMPILE_SDK_VERSION "android-37.0"
 )
 
 if(ANDROID)
-    # OpenSSL for TLS (required for wss:// WebSocket relay)
-    include(FetchContent)
+    # OpenSSL for TLS (HTTPS to the Tailscale Funnel)
     FetchContent_Declare(
         android_openssl
         DOWNLOAD_EXTRACT_TIMESTAMP true
@@ -164,9 +180,14 @@ if(IOS)
         INCLUDE_BY_TYPE imageformats Qt6::QWebpPlugin Qt6::QSvgPlugin
     )
 
+    set_target_properties(DecenzaPocket PROPERTIES XCODE_ATTRIBUTE_SWIFT_VERSION "5.0")
+
     target_link_libraries(DecenzaPocket PRIVATE
         "-framework AVFoundation"
         "-framework CoreAudio"
         "-framework AudioToolbox"
+        "-framework Security"
+        "-framework UserNotifications"
+        "-framework WidgetKit"
     )
 endif()
