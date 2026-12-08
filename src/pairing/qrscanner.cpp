@@ -6,7 +6,7 @@
 #include <QThreadPool>
 #include <QVideoFrame>
 
-#include <ZXing/ReadBarcode.h>
+#include <ReadBarcode.h>  // zxing-cpp built from source exports core/src, unprefixed
 
 void QrScanner::setVideoSink(QVideoSink* sink)
 {
