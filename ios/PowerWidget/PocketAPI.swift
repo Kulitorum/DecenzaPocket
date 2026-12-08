@@ -2,9 +2,11 @@ import Foundation
 
 // Decenza's Remote Web Access as the widget uses it, with the same rules as PocketClient in
 // the app: GET /web/<token> admits (303 + __Host-decenza_remote), a request without a valid
-// admission gets no answer, and a rotated token answers that GET with 404.
+// admission gets no answer, and a rotated token answers that GET with 404. A Decenza that
+// does not admit /api/power/* remotely drops the request even right after a fresh admission:
+// that Decenza needs an update.
 enum PocketAPI {
-    enum Outcome { case ok([String: Any]), signIn, relink, unreachable, unpaired }
+    enum Outcome { case ok([String: Any]), signIn, relink, update, unreachable, unpaired }
 
     private static let admissionCookie = "__Host-decenza_remote"
     private static let sessionCookie = "decenza_session"
@@ -23,9 +25,30 @@ enum PocketAPI {
         return URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
     }()
 
-    static func status() async -> Outcome { await request("GET", "/api/pocket/status") }
+    static func status() async -> Outcome { await request("GET", "/api/power/status") }
     static func power(wake: Bool) async -> Outcome {
         await request("POST", wake ? "/api/power/wake" : "/api/power/sleep")
+    }
+
+    // Asleep, Heating 85°C, Ready, or what the machine is doing. Ready is MachineState's
+    // (machinestate.cpp in Decenza): idle, and ready or stabilising.
+    static func statusText(_ status: [String: Any]) -> String {
+        guard status["connected"] as? Bool ?? false else { return "Disconnected" }
+        guard status["awake"] as? Bool ?? false else { return "Asleep" }
+        let state = status["state"] as? String ?? ""
+        let substate = status["substate"] as? String ?? ""
+        if state == "Idle" || state == "SchedIdle" {
+            if substate == "Ready" || substate == "Stabilising" { return "Ready" }
+            let temperature = status["temperature"] as? Double ?? 0
+            return temperature > 0 ? "Heating \(Int(temperature.rounded()))°C" : "Heating"
+        }
+        switch state {
+        case "Espresso": return "Brewing"
+        case "Steam": return "Steaming"
+        case "HotWater": return "Hot water"
+        case "HotWaterRinse": return "Flushing"
+        default: return state
+        }
     }
 
     static func widgetState(_ outcome: Outcome, awake: Bool) -> String {
@@ -33,6 +56,7 @@ enum PocketAPI {
         case .ok: return awake ? "awake" : "asleep"
         case .signIn: return "signin"
         case .relink: return "relink"
+        case .update: return "update"
         case .unreachable: return "unreachable"
         case .unpaired: return ""
         }
@@ -45,7 +69,10 @@ enum PocketAPI {
         if !credentials.admission.isEmpty {
             answer = await send(method, origin + path, credentials)
         }
-        if answer == nil || answer!.0 >= 500 {
+        if dropped(answer) {
+            if !credentials.admission.isEmpty && credentials.admission == PocketStore.updateAdmission {
+                return .update
+            }
             switch await admit(credentials.safeUrl) {
             case .success(let admission):
                 credentials.admission = admission
@@ -54,7 +81,12 @@ enum PocketAPI {
                 return refused.outcome
             }
             answer = await send(method, origin + path, credentials)
+            if dropped(answer) {
+                PocketStore.updateAdmission = credentials.admission
+                return .update
+            }
         }
+        PocketStore.updateAdmission = nil
         guard let (status, data) = answer else { return .unreachable }
         if status == 401 {
             credentials.session = ""
@@ -63,6 +95,12 @@ enum PocketAPI {
         }
         guard (200..<300).contains(status) else { return .unreachable }
         return .ok((try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:])
+    }
+
+    // No answer, or the Funnel's gateway error for none.
+    private static func dropped(_ answer: (Int, Data)?) -> Bool {
+        guard let (status, _) = answer else { return true }
+        return status >= 500
     }
 
     private struct Refused: Error { let outcome: Outcome }

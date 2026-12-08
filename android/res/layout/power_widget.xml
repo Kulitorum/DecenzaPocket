@@ -23,5 +23,7 @@
         android:paddingVertical="2dp"
         android:textColor="#ffffff"
         android:textSize="12sp"
+        android:maxLines="1"
+        android:ellipsize="end"
         android:visibility="gone" />
 </FrameLayout>

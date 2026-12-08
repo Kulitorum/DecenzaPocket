@@ -14,6 +14,8 @@ import java.util.List;
 // Decenza's Remote Web Access as the widget and its workers use it. The same rules as
 // PocketClient in the app: GET /web/<token> admits (303 + __Host-decenza_remote), a request
 // without a valid admission gets no answer, and a rotated token answers that GET with 404.
+// A Decenza that does not admit /api/power/* remotely drops the request even right after a
+// fresh admission: that Decenza needs an update.
 final class PocketApi {
 
     static final String PREFS = "pocket";
@@ -21,7 +23,11 @@ final class PocketApi {
     private static final String SESSION_COOKIE = "decenza_session";
     private static final int TIMEOUT_MS = 10000;
 
-    enum Outcome { OK, SIGN_IN, RELINK, UNREACHABLE, UNPAIRED }
+    enum Outcome { OK, SIGN_IN, RELINK, UPDATE, UNREACHABLE, UNPAIRED }
+
+    // The admission a Decenza without the power API dropped. Each admission is a 90-day
+    // entry on Decenza, so the widget does not ask for another until the app has one.
+    private static final String UPDATE_ADMISSION = "update_admission";
 
     static final class Result {
         final Outcome outcome;
@@ -34,6 +40,7 @@ final class PocketApi {
                 case OK: return awake ? "awake" : "asleep";
                 case SIGN_IN: return "signin";
                 case RELINK: return "relink";
+                case UPDATE: return "update";
                 case UNPAIRED: return "";
                 default: return "unreachable";
             }
@@ -41,6 +48,31 @@ final class PocketApi {
     }
 
     private PocketApi() {}
+
+    // Asleep, Heating 85°C, Ready, or what the machine is doing. Ready is MachineState's
+    // (machinestate.cpp in Decenza): idle, and ready or stabilising.
+    static String statusText(Context context, JSONObject status) {
+        if (!status.optBoolean("connected", false))
+            return context.getString(R.string.status_disconnected);
+        if (!status.optBoolean("awake", false))
+            return context.getString(R.string.status_asleep);
+        String state = status.optString("state");
+        String substate = status.optString("substate");
+        if ("Idle".equals(state) || "SchedIdle".equals(state)) {
+            if ("Ready".equals(substate) || "Stabilising".equals(substate))
+                return context.getString(R.string.status_ready);
+            double temperature = status.optDouble("temperature", 0);
+            return temperature > 0 ? context.getString(R.string.status_heating_temp, temperature)
+                                   : context.getString(R.string.status_heating);
+        }
+        switch (state) {
+            case "Espresso": return context.getString(R.string.status_brewing);
+            case "Steam": return context.getString(R.string.status_steaming);
+            case "HotWater": return context.getString(R.string.status_hot_water);
+            case "HotWaterRinse": return context.getString(R.string.status_flushing);
+            default: return state;
+        }
+    }
 
     static SharedPreferences prefs(Context context) {
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
@@ -51,7 +83,7 @@ final class PocketApi {
     }
 
     static Result status(Context context) {
-        return request(context, "GET", "/api/pocket/status");
+        return request(context, "GET", "/api/power/status");
     }
 
     static Result power(Context context, boolean wake) {
@@ -64,15 +96,23 @@ final class PocketApi {
             return new Result(Outcome.UNPAIRED, null);
         String origin = safeUrl.substring(0, safeUrl.indexOf("/web/"));
 
+        String admission = load(context, "admission");
         Response response = null;
-        if (!load(context, "admission").isEmpty())
+        if (!admission.isEmpty())
             response = send(context, method, origin + path);
-        if (response == null || response.code == 0 || response.code >= 500) {
+        if (dropped(response)) {
+            if (!admission.isEmpty() && admission.equals(load(context, UPDATE_ADMISSION)))
+                return new Result(Outcome.UPDATE, null);
             Result refused = admit(context, safeUrl);
             if (refused != null)
                 return refused;
             response = send(context, method, origin + path);
+            if (dropped(response)) {
+                prefs(context).edit().putString(UPDATE_ADMISSION, load(context, "admission")).apply();
+                return new Result(Outcome.UPDATE, null);
+            }
         }
+        prefs(context).edit().remove(UPDATE_ADMISSION).apply();
         if (response.code == 401) {
             prefs(context).edit().putString("session", "").apply();
             return new Result(Outcome.SIGN_IN, null);
@@ -84,6 +124,11 @@ final class PocketApi {
         } catch (Exception e) {
             return new Result(Outcome.OK, new JSONObject());
         }
+    }
+
+    // No answer, or the Funnel's gateway error for none.
+    private static boolean dropped(Response response) {
+        return response == null || response.code == 0 || response.code >= 500;
     }
 
     // Null when admitted; otherwise why not.

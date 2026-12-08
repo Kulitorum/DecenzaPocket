@@ -30,6 +30,10 @@ final class PocketBridge: NSObject {
         WidgetCenter.shared.reloadAllTimelines()
     }
 
+    @objc static func recordWarmup(_ seconds: Int) {
+        PocketStore.recordWarmup(seconds)
+    }
+
     @objc static func requestNotificationPermission() {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }

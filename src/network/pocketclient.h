@@ -1,10 +1,12 @@
 #pragma once
 
 #include "core/nativebridge.h"
+#include "network/decenzasession.h"
 
-#include <QJsonObject>
+#include <QElapsedTimer>
 #include <QObject>
 #include <QTimer>
+#include <QVariantMap>
 #include <functional>
 #include <optional>
 #include <vector>
@@ -16,6 +18,7 @@ class QNetworkReply;
 // as the web interface. Admission and sign-in follow Decenza's remote route:
 // GET /web/<token> admits (303 + __Host-decenza_remote), a request without a valid
 // admission is dropped unanswered, and a rotated token answers the safe URL with 404.
+// Once GET / answers, everything else comes over the web client's session.
 class PocketClient : public QObject {
     Q_OBJECT
 
@@ -25,9 +28,15 @@ class PocketClient : public QObject {
     Q_PROPERTY(QString safeUrl READ safeUrl NOTIFY pairedChanged)
     Q_PROPERTY(QString session READ session NOTIFY sessionChanged)
     Q_PROPERTY(QString signInError READ signInError NOTIFY signInErrorChanged)
+    // The session's machineUi, plus "awake"; empty until the session is up.
+    Q_PROPERTY(QVariantMap machine READ machine NOTIFY machineChanged)
+    // profileName, doseG, yieldG, temperatureC, roaster, coffee, roastDate, grinder, grind,
+    // isMaintenance: what the next shot will be.
+    Q_PROPERTY(QVariantMap shotPlan READ shotPlan NOTIFY shotPlanChanged)
+    Q_PROPERTY(bool showShotPlan READ showShotPlan WRITE setShowShotPlan NOTIFY showShotPlanChanged)
 
 public:
-    enum class State { Unpaired, Connecting, Connected, SignInRequired, Unreachable, LinkRejected };
+    enum class State { Unpaired, Connecting, Connected, SignInRequired, Unreachable, LinkRejected, Outdated };
     Q_ENUM(State)
 
     explicit PocketClient(QObject* parent = nullptr);
@@ -41,14 +50,23 @@ public:
     QString safeUrl() const { return m_credentials.safeUrl; }
     QString session() const { return m_credentials.session; }
     QString signInError() const { return m_signInError; }
+    QVariantMap machine() const { return m_machine; }
+    QVariantMap shotPlan() const { return m_shotPlan; }
+    bool showShotPlan() const { return m_showShotPlan; }
+    void setShowShotPlan(bool show);
+    DecenzaSession* webSession() { return &m_session; }
 
     // False, storing nothing, when the text is not a safe URL.
     Q_INVOKABLE bool pair(const QString& text);
     Q_INVOKABLE void unpair();
     Q_INVOKABLE void signIn(const QString& code);
     Q_INVOKABLE void refresh();
+    Q_INVOKABLE void setPower(bool wake);
 
-    // Status is read every 12 s while the app is in the foreground.
+    // The Cookie header for a request to Decenza: the admission, and the session when held.
+    QByteArray cookieHeader() const;
+
+    // In the foreground the session is kept open, and retried every 12 s while it cannot be.
     void setActive(bool active);
 
 signals:
@@ -57,24 +75,36 @@ signals:
     void sessionChanged();
     void signInErrorChanged();
     void readyReached();
+    void machineChanged();
+    void shotPlanChanged();
+    void showShotPlanChanged();
 
 private:
-    using Handler = std::function<void(int status, const QJsonObject& body, QNetworkReply* reply)>;
+    using Handler = std::function<void(int status, const QByteArray& body, QNetworkReply* reply)>;
 
     void send(const QByteArray& method, const QString& path, const QByteArray& body,
               const Handler& handler, bool readmitted = false);
     void admit(const std::function<void()>& onAdmitted);
-    void applyStatus(const QJsonObject& status);
+    void readMachine();
+    void readShotPlan();
+    void sessionClosed();
+    void forgetMachine();
     void setState(State state);
     void publishWidgetState();
 
     QNetworkAccessManager* m_nam;
+    DecenzaSession m_session;
+    bool m_sessionWasReady = false;
     QTimer m_poll;
     PocketCredentials m_credentials;
     State m_state = State::Unpaired;
     QString m_signInError;
     std::vector<std::function<void()>> m_waitingForAdmission;
-    std::optional<bool> m_awake;
+    std::optional<bool> m_awake;  // unset while the DE1 is not connected to Decenza
     QString m_phase;
+    QVariantMap m_machine;
+    QVariantMap m_shotPlan;
+    bool m_showShotPlan = false;
+    QElapsedTimer m_warmup;  // Sleep-to-Ready, timed for the local average
     bool m_platformAlerts = false;
 };

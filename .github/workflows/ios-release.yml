@@ -128,9 +128,6 @@ jobs:
           echo "CCACHE_LAUNCH_C=$WRAPPER_DIR/launch-c" >> $GITHUB_ENV
           echo "CCACHE_LAUNCH_CXX=$WRAPPER_DIR/launch-cxx" >> $GITHUB_ENV
 
-      - name: Install XcodeGen
-        run: brew install xcodegen
-
       - name: Install Apple certificate and provisioning profiles
         env:
           P12_CERTIFICATE_BASE64: ${{ secrets.P12_CERTIFICATE_BASE64 }}
@@ -181,47 +178,13 @@ jobs:
           # the implicit -lc++. Once CC/CXX are non-Apple wrappers Xcode also
           # stops auto-adding the C++ runtime, so add -lc++ -lc++abi explicitly.
           $QT_ROOT_DIR/bin/qt-cmake ../.. -G Xcode \
-            -DCMAKE_OSX_DEPLOYMENT_TARGET=17.0 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=18.0 \
             -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+            -DIOS_PROVISIONING_PROFILE="${{ secrets.PROVISIONING_PROFILE_NAME }}" \
+            -DIOS_WIDGET_PROVISIONING_PROFILE="${{ secrets.WIDGET_PROVISIONING_PROFILE_NAME }}" \
             -DCMAKE_XCODE_ATTRIBUTE_CC="$CCACHE_LAUNCH_C" \
             -DCMAKE_XCODE_ATTRIBUTE_CXX="$CCACHE_LAUNCH_CXX" \
             -DCMAKE_XCODE_ATTRIBUTE_OTHER_LDFLAGS="-lc++ -lc++abi"
-
-      - name: Build Widget Extension
-        env:
-          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: |
-          cd ios/PowerWidget
-          xcodegen generate
-
-          xcodebuild build \
-            -project PowerWidget.xcodeproj \
-            -scheme PowerWidgetExtension \
-            -configuration Release \
-            -destination "generic/platform=iOS" \
-            -derivedDataPath $RUNNER_TEMP/widget-build \
-            CODE_SIGN_STYLE=Manual \
-            DEVELOPMENT_TEAM=$TEAM_ID \
-            CODE_SIGN_IDENTITY="iPhone Distribution" \
-            PROVISIONING_PROFILE_SPECIFIER="${{ secrets.WIDGET_PROVISIONING_PROFILE_NAME }}" \
-            MARKETING_VERSION="${{ env.APP_VERSION }}" \
-            CURRENT_PROJECT_VERSION="${{ steps.bump.outputs.build_code }}"
-
-      - name: Verify Widget App Group entitlement
-        run: |
-          WIDGET_APPEX=$(find $RUNNER_TEMP/widget-build -name "PowerWidgetExtension.appex" -type d | head -1)
-          if [ -z "$WIDGET_APPEX" ]; then
-            echo "::error::Widget extension was not produced"
-            exit 1
-          fi
-
-          ENTITLEMENTS=$RUNNER_TEMP/widget-entitlements.plist
-          codesign -d --entitlements :- "$WIDGET_APPEX" > "$ENTITLEMENTS"
-          if ! /usr/libexec/PlistBuddy -c "Print :com.apple.security.application-groups" "$ENTITLEMENTS" \
-              | grep -Fq "group.io.github.kulitorum.decenzapocket"; then
-            echo "::error::The signed widget is missing the shared App Group entitlement. Enable group.io.github.kulitorum.decenzapocket for the widget App ID, regenerate its provisioning profile, and update WIDGET_PROVISIONING_PROFILE_BASE64."
-            exit 1
-          fi
 
       - name: Build and Archive
         env:
@@ -237,21 +200,22 @@ jobs:
             -archivePath $RUNNER_TEMP/DecenzaPocket.xcarchive \
             CODE_SIGN_STYLE=Manual \
             DEVELOPMENT_TEAM=$TEAM_ID \
-            CODE_SIGN_IDENTITY="iPhone Distribution" \
-            PROVISIONING_PROFILE_SPECIFIER="${{ secrets.PROVISIONING_PROFILE_NAME }}"
+            CODE_SIGN_IDENTITY="iPhone Distribution"
 
-      - name: Embed Widget Extension
+      - name: Verify Widget App Group entitlement
         run: |
-          ARCHIVE=$RUNNER_TEMP/DecenzaPocket.xcarchive
-          WIDGET_APPEX=$(find $RUNNER_TEMP/widget-build -name "PowerWidgetExtension.appex" -type d | head -1)
+          WIDGET_APPEX=$RUNNER_TEMP/DecenzaPocket.xcarchive/Products/Applications/DecenzaPocket.app/PlugIns/PowerWidgetExtension.appex
+          if [ ! -d "$WIDGET_APPEX" ]; then
+            echo "::error::The archive has no widget extension"
+            exit 1
+          fi
 
-          if [ -n "$WIDGET_APPEX" ]; then
-            PLUGINS_DIR="$ARCHIVE/Products/Applications/DecenzaPocket.app/PlugIns"
-            mkdir -p "$PLUGINS_DIR"
-            cp -R "$WIDGET_APPEX" "$PLUGINS_DIR/"
-            echo "Embedded widget extension"
-          else
-            echo "WARNING: Widget extension not found"
+          ENTITLEMENTS=$RUNNER_TEMP/widget-entitlements.plist
+          codesign -d --entitlements :- "$WIDGET_APPEX" > "$ENTITLEMENTS"
+          if ! /usr/libexec/PlistBuddy -c "Print :com.apple.security.application-groups" "$ENTITLEMENTS" \
+              | grep -Fq "group.io.github.kulitorum.decenzapocket"; then
+            echo "::error::The signed widget is missing the shared App Group entitlement. Enable group.io.github.kulitorum.decenzapocket for the widget App ID, regenerate its provisioning profile, and update WIDGET_PROVISIONING_PROFILE_BASE64."
+            exit 1
           fi
 
       - name: Export IPA

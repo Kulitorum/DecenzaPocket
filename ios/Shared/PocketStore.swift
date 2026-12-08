@@ -55,10 +55,39 @@ enum PocketStore {
         }
     }
 
-    // "awake", "asleep", "unreachable", "signin", "relink"; empty when unpaired.
+    // "awake", "asleep", "unreachable", "signin", "relink", "update"; empty when unpaired.
     static var widgetState: String {
         get { defaults?.string(forKey: "widgetState") ?? "" }
         set { defaults?.set(newValue, forKey: "widgetState") }
+    }
+
+    // Sleep-to-Ready times Pocket has seen, the last ten: the estimate when Decenza sends none.
+    static func recordWarmup(_ seconds: Int) {
+        guard seconds > 0 else { return }
+        let samples = (defaults?.array(forKey: "warmups") as? [Int] ?? []) + [seconds]
+        defaults?.set(Array(samples.suffix(10)), forKey: "warmups")
+    }
+
+    static var localAverageWarmupSec: Int? {
+        let samples = (defaults?.array(forKey: "warmups") as? [Int] ?? []).sorted()
+        return samples.isEmpty ? nil : samples[samples.count / 2]
+    }
+
+    // The admission a Decenza without the power API dropped. Each admission is a 90-day
+    // entry on Decenza, so the widget does not ask for another until the app has one.
+    static var updateAdmission: String? {
+        get { defaults?.string(forKey: "updateAdmission") }
+        set { defaults?.set(newValue, forKey: "updateAdmission") }
+    }
+
+    // The machine's status from the widget's last /api/power/status, and whether it was awake.
+    static var widgetStatus: String? {
+        get { defaults?.string(forKey: "widgetStatus") }
+        set { defaults?.set(newValue, forKey: "widgetStatus") }
+    }
+    static var widgetStatusAwake: Bool {
+        get { defaults?.bool(forKey: "widgetStatusAwake") ?? false }
+        set { defaults?.set(newValue, forKey: "widgetStatusAwake") }
     }
 
     // When a wake from Pocket should be warm, from the average warm-up time.

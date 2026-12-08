@@ -32,6 +32,14 @@ ApplicationWindow {
         id: mainView
         MainPage {
             onOpenSettings: stackView.push(settingsView)
+            onOpenWeb: stackView.push(webView)
+        }
+    }
+
+    Component {
+        id: webView
+        WebPage {
+            onBack: stackView.pop()
         }
     }
 

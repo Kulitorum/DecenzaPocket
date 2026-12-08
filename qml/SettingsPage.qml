@@ -53,6 +53,27 @@ Rectangle {
             }
         }
 
+        Rectangle {
+            Layout.fillWidth: true
+            implicitHeight: 56
+            color: Theme.surfaceColor
+            radius: Theme.cardRadius
+            RowLayout {
+                anchors.fill: parent
+                anchors.margins: Theme.spacingLarge
+                Text {
+                    text: qsTr("Show the shot plan on the home screen")
+                    color: Theme.textColor; font.pixelSize: Theme.bodySize
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                }
+                Switch {
+                    checked: Pocket.showShotPlan
+                    onToggled: Pocket.showShotPlan = checked
+                    Accessible.name: qsTr("Show the shot plan on the home screen")
+                }
+            }
+        }
+
         Item { Layout.fillHeight: true }
 
         PocketButton {

@@ -13,6 +13,7 @@
 + (void)publishWidgetState:(NSString*)state;
 + (void)scheduleReadyEstimate:(NSInteger)averageWarmupSec;
 + (void)cancelReadyEstimate;
++ (void)recordWarmup:(NSInteger)seconds;
 + (void)requestNotificationPermission;
 @end
 
@@ -60,6 +61,11 @@ bool startReadyAlert(std::optional<int> averageWarmupSec)
 void cancelReadyAlert()
 {
     [bridge() cancelReadyEstimate];
+}
+
+void recordWarmup(int seconds)
+{
+    [bridge() recordWarmup:seconds];
 }
 
 void requestNotificationPermission()

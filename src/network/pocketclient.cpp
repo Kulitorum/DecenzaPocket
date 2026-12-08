@@ -1,11 +1,13 @@
 #include "network/pocketclient.h"
 
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QNetworkAccessManager>
 #include <QNetworkCookie>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QRegularExpression>
+#include <QSettings>
 #include <QUrl>
 
 #include <utility>
@@ -16,6 +18,7 @@ constexpr char kAdmissionCookie[] = "__Host-decenza_remote";  // remotewebroute.
 constexpr char kSessionCookie[] = "decenza_session";          // shotserver_auth.cpp in Decenza
 constexpr int kRequestTimeoutMs = 15000;
 constexpr int kPollIntervalMs = 12000;
+const QString kShowShotPlanKey = QStringLiteral("home/showShotPlan");
 
 QString cookieValue(QNetworkReply* reply, const char* name)
 {
@@ -27,18 +30,41 @@ QString cookieValue(QNetworkReply* reply, const char* name)
     return QString();
 }
 
+// The served page names the session it belongs to (webclientassets.cpp in Decenza).
+QString metaContent(const QByteArray& page, const QString& name)
+{
+    const QRegularExpression meta(
+        QLatin1String("<meta name=\"%1\" content=\"([^\"]+)\">").arg(QRegularExpression::escape(name)));
+    return meta.match(QString::fromUtf8(page)).captured(1);
+}
+
 }  // namespace
 
 PocketClient::PocketClient(QObject* parent)
     : QObject(parent)
     , m_nam(new QNetworkAccessManager(this))
     , m_credentials(NativeBridge::loadCredentials())
+    , m_showShotPlan(QSettings().value(kShowShotPlanKey, false).toBool())
 {
     if (!isSafeUrl(m_credentials.safeUrl))
         m_credentials = {};
     m_state = isPaired() ? State::Connecting : State::Unpaired;
     m_poll.setInterval(kPollIntervalMs);
     connect(&m_poll, &QTimer::timeout, this, &PocketClient::refresh);
+
+    connect(&m_session, &DecenzaSession::ready, this, [this] {
+        m_sessionWasReady = true;
+        setState(State::Connected);
+    });
+    connect(&m_session, &DecenzaSession::machineChanged, this, &PocketClient::readMachine);
+    connect(&m_session, &DecenzaSession::machineChanged, this, &PocketClient::readShotPlan);
+    connect(&m_session, &DecenzaSession::planChanged, this, &PocketClient::readShotPlan);
+    connect(&m_session, &DecenzaSession::closed, this, &PocketClient::sessionClosed);
+    connect(&m_session, &DecenzaSession::operationFinished, this,
+            [](const QString& operation, bool success, const QString& message) {
+        if (!success)
+            qWarning() << "Pocket:" << operation << "failed:" << message;
+    });
 }
 
 bool PocketClient::isSafeUrl(const QString& text)
@@ -65,8 +91,7 @@ bool PocketClient::pair(const QString& text)
         emit pairedChanged();
         emit sessionChanged();
     }
-    m_awake.reset();
-    m_phase.clear();
+    forgetMachine();
     setState(State::Connecting);
     refresh();
     return true;
@@ -78,17 +103,40 @@ void PocketClient::unpair()
     m_credentials = {};
     NativeBridge::saveCredentials(m_credentials);
     NativeBridge::cancelReadyAlert();
-    m_awake.reset();
-    m_phase.clear();
+    forgetMachine();
     emit pairedChanged();
     emit sessionChanged();
     setState(State::Unpaired);
+}
+
+void PocketClient::forgetMachine()
+{
+    m_session.close();
+    m_sessionWasReady = false;
+    m_awake.reset();
+    m_phase.clear();
+    m_warmup.invalidate();
+    m_machine.clear();
+    m_shotPlan.clear();
+    emit machineChanged();
+    emit shotPlanChanged();
+}
+
+void PocketClient::setShowShotPlan(bool show)
+{
+    if (m_showShotPlan == show)
+        return;
+    m_showShotPlan = show;
+    QSettings().setValue(kShowShotPlanKey, show);
+    emit showShotPlanChanged();
 }
 
 void PocketClient::setActive(bool active)
 {
     if (!active) {
         m_poll.stop();
+        m_session.close();
+        m_sessionWasReady = false;
         return;
     }
     if (!isPaired())
@@ -107,13 +155,22 @@ void PocketClient::setActive(bool active)
 
 void PocketClient::refresh()
 {
-    if (!isPaired())
+    // An open session reports its own end through closed().
+    if (!isPaired() || m_session.isOpen())
         return;
-    send("GET", QStringLiteral("/api/pocket/status"), {},
-         [this](int status, const QJsonObject& body, QNetworkReply*) {
+    // GET / is admitted on every Decenza with Remote Web Access: it answers 200 with the
+    // session's identity, or 401 while the authenticator wants a code.
+    send("GET", QStringLiteral("/"), {}, [this](int status, const QByteArray& page, QNetworkReply*) {
         if (status == 200) {
-            applyStatus(body);
-            setState(State::Connected);
+            const QString packageId = metaContent(page, QStringLiteral("decenza-session-package"));
+            const QString hostId = metaContent(page, QStringLiteral("decenza-session-host"));
+            if (packageId.isEmpty() || hostId.isEmpty()) {
+                qWarning() << "Pocket: Decenza's page names no web session";
+                setState(State::Outdated);
+                return;
+            }
+            if (!m_session.isOpen())
+                m_session.open(host(), cookieHeader(), packageId, hostId);
         } else if (status == 401) {
             if (!m_credentials.session.isEmpty()) {
                 m_credentials.session.clear();
@@ -122,10 +179,28 @@ void PocketClient::refresh()
             }
             setState(State::SignInRequired);
         } else {
-            qWarning() << "Pocket: status answered" << status;
+            qWarning() << "Pocket: Decenza's page answered" << status;
             setState(State::Unreachable);
         }
     });
+}
+
+void PocketClient::sessionClosed()
+{
+    // A session that was up reconnects at once; one that never came up waits for the poll.
+    const bool wasReady = std::exchange(m_sessionWasReady, false);
+    if (wasReady && m_poll.isActive()) {
+        setState(State::Connecting);
+        refresh();
+    } else {
+        setState(State::Unreachable);
+    }
+}
+
+void PocketClient::setPower(bool wake)
+{
+    m_session.execute(wake ? QStringLiteral("wake-machine") : QStringLiteral("sleep-machine"),
+                      m_machine.value(QStringLiteral("controlContextId")).toString());
 }
 
 void PocketClient::signIn(const QString& code)
@@ -133,7 +208,7 @@ void PocketClient::signIn(const QString& code)
     const QByteArray body = QJsonDocument(QJsonObject{{QStringLiteral("code"), code.trimmed()}})
                                 .toJson(QJsonDocument::Compact);
     send("POST", QStringLiteral("/api/auth/login"), body,
-         [this](int status, const QJsonObject& json, QNetworkReply* reply) {
+         [this](int status, const QByteArray& answer, QNetworkReply* reply) {
         const QString session = status == 200 ? cookieValue(reply, kSessionCookie) : QString();
         if (!session.isEmpty()) {
             m_credentials.session = session;
@@ -144,11 +219,19 @@ void PocketClient::signIn(const QString& code)
             refresh();
             return;
         }
-        m_signInError = json.value(QStringLiteral("error")).toString();
+        m_signInError = QJsonDocument::fromJson(answer).object().value(QStringLiteral("error")).toString();
         if (m_signInError.isEmpty())
             m_signInError = tr("Sign-in failed (HTTP %1)").arg(status);
         emit signInErrorChanged();
     });
+}
+
+QByteArray PocketClient::cookieHeader() const
+{
+    QByteArray cookies = QByteArray(kAdmissionCookie) + '=' + m_credentials.admission.toLatin1();
+    if (!m_credentials.session.isEmpty())
+        cookies += "; " + QByteArray(kSessionCookie) + '=' + m_credentials.session.toLatin1();
+    return cookies;
 }
 
 void PocketClient::send(const QByteArray& method, const QString& path, const QByteArray& body,
@@ -162,10 +245,7 @@ void PocketClient::send(const QByteArray& method, const QString& path, const QBy
     QNetworkRequest request(QUrl(QStringLiteral("https://") + host() + path));
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
     request.setTransferTimeout(kRequestTimeoutMs);
-    QByteArray cookies = QByteArray(kAdmissionCookie) + '=' + m_credentials.admission.toLatin1();
-    if (!m_credentials.session.isEmpty())
-        cookies += "; " + QByteArray(kSessionCookie) + '=' + m_credentials.session.toLatin1();
-    request.setRawHeader("Cookie", cookies);
+    request.setRawHeader("Cookie", cookieHeader());
     if (!body.isEmpty())
         request.setHeader(QNetworkRequest::ContentTypeHeader, QByteArrayLiteral("application/json"));
 
@@ -184,8 +264,7 @@ void PocketClient::send(const QByteArray& method, const QString& path, const QBy
             }
             return;
         }
-        const QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
-        handler(status, doc.object(), reply);
+        handler(status, reply->readAll(), reply);
     });
 }
 
@@ -223,30 +302,76 @@ void PocketClient::admit(const std::function<void()>& onAdmitted)
     });
 }
 
-void PocketClient::applyStatus(const QJsonObject& status)
+void PocketClient::readMachine()
 {
-    const QString phase = status.value(QStringLiteral("phase")).toString();
-    const bool awake = status.value(QStringLiteral("isAwake")).toBool();
-    const QJsonValue average = status.value(QStringLiteral("averageWarmupSec"));
+    QVariantMap machine = m_session.machine();
+    const QString phase = machine.value(QStringLiteral("phase")).toString();
+    const bool connected = machine.value(QStringLiteral("de1Connected")).toBool();
+    const bool awake = connected && phase != QLatin1String("Sleep") && phase != QLatin1String("Disconnected");
+    machine.insert(QStringLiteral("awake"), awake);
+    m_machine = machine;
+    emit machineChanged();
 
-    if (m_awake == false && awake) {
-        m_platformAlerts = NativeBridge::startReadyAlert(
-            average.isDouble() ? std::optional<int>(average.toInt()) : std::nullopt);
-    } else if (!awake && m_awake != false) {
+    // Transitions count only while the DE1 is connected: a reconnect to an awake machine
+    // is not a wake.
+    const std::optional<bool> previous = m_awake;
+    m_awake = connected ? std::optional<bool>(awake) : std::nullopt;
+    if (previous == false && awake) {
+        m_warmup.start();
+        // The session carries no average, so each platform uses the warm-ups it has seen.
+        m_platformAlerts = NativeBridge::startReadyAlert(std::nullopt);
+    } else if (previous == true && m_awake == false) {
+        m_warmup.invalidate();
         NativeBridge::cancelReadyAlert();
         m_platformAlerts = false;
     }
-    if (m_phase == QLatin1String("Heating") && phase == QLatin1String("Ready")) {
-        NativeBridge::cancelReadyAlert();
-        if (!m_platformAlerts)
-            emit readyReached();
-        m_platformAlerts = false;
+    if (phase == QLatin1String("Ready") && m_phase != phase) {
+        if (m_warmup.isValid()) {
+            NativeBridge::recordWarmup(int(m_warmup.elapsed() / 1000));
+            m_warmup.invalidate();
+        }
+        if (m_phase == QLatin1String("Heating")) {
+            NativeBridge::cancelReadyAlert();
+            if (!m_platformAlerts)
+                emit readyReached();
+            m_platformAlerts = false;
+        }
     }
-    const bool awakeChanged = m_awake != awake;
-    m_phase = phase;
-    m_awake = awake;
-    if (awakeChanged)
+    m_phase = connected ? phase : QString();
+    if (m_awake != previous)
         publishWidgetState();
+}
+
+void PocketClient::readShotPlan()
+{
+    const QVariantMap profile = m_session.profile();
+    const QVariantMap recipe = m_session.recipe();
+    if (profile.isEmpty() && recipe.isEmpty())
+        return;
+    auto number = [](const QVariantMap& map, const char* key) {
+        return map.value(QLatin1String(key)).toDouble();
+    };
+    // The same values Decenza's own shot plan reads (ShotPlanText.qml).
+    const double effectiveYield = number(m_machine, "profileEffectiveTargetWeight");
+    const double temperature = m_machine.value(QStringLiteral("brewHasTemperatureOverride")).toBool()
+        ? number(m_machine, "brewTemperatureOverride")
+        : number(profile, "espressoTemperatureC");
+    const QVariantMap plan{
+        {QStringLiteral("profileName"), profile.value(QStringLiteral("name"))},
+        {QStringLiteral("isMaintenance"), profile.value(QStringLiteral("isMaintenance")).toBool()},
+        {QStringLiteral("doseG"), number(recipe, "dyeBeanWeight")},
+        {QStringLiteral("yieldG"), effectiveYield > 0 ? effectiveYield : number(profile, "targetWeightG")},
+        {QStringLiteral("temperatureC"), temperature},
+        {QStringLiteral("roaster"), recipe.value(QStringLiteral("dyeBeanBrand"))},
+        {QStringLiteral("coffee"), recipe.value(QStringLiteral("dyeBeanType"))},
+        {QStringLiteral("roastDate"), recipe.value(QStringLiteral("dyeRoastDate"))},
+        {QStringLiteral("grinder"), recipe.value(QStringLiteral("dyeGrinderModel"))},
+        {QStringLiteral("grind"), recipe.value(QStringLiteral("dyeGrinderSetting"))},
+    };
+    if (plan == m_shotPlan)
+        return;  // machineUi changes with every telemetry sample
+    m_shotPlan = plan;
+    emit shotPlanChanged();
 }
 
 void PocketClient::setState(State state)
@@ -278,6 +403,9 @@ void PocketClient::publishWidgetState()
         return;
     case State::LinkRejected:
         NativeBridge::publishWidgetState(QStringLiteral("relink"));
+        return;
+    case State::Outdated:
+        NativeBridge::publishWidgetState(QStringLiteral("update"));
         return;
     }
 }

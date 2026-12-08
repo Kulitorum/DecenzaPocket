@@ -29,11 +29,12 @@ struct PowerTimelineProvider: TimelineProvider {
     private static let refreshInterval: TimeInterval = 15 * 60  // a request; iOS rations reloads
 
     func placeholder(in context: Context) -> PowerEntry {
-        PowerEntry(date: Date(), state: "asleep", readyAt: nil)
+        PowerEntry(date: Date(), state: "asleep", readyAt: nil, status: nil)
     }
 
     func getSnapshot(in context: Context, completion: @escaping (PowerEntry) -> Void) {
-        completion(PowerEntry(date: Date(), state: PocketStore.widgetState, readyAt: PocketStore.readyAt))
+        completion(PowerEntry(date: Date(), state: PocketStore.widgetState, readyAt: PocketStore.readyAt,
+                              status: PowerEntry.storedStatus(for: PocketStore.widgetState)))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<PowerEntry>) -> Void) {
@@ -41,16 +42,19 @@ struct PowerTimelineProvider: TimelineProvider {
             let outcome = await PocketAPI.status()
             var awake = false
             if case .ok(let status) = outcome {
-                awake = status["isAwake"] as? Bool ?? false
+                awake = status["awake"] as? Bool ?? false
                 if !awake { ReadyEstimate.cancel() }
+                PocketStore.widgetStatus = PocketAPI.statusText(status)
+                PocketStore.widgetStatusAwake = awake
             }
             let state = PocketAPI.widgetState(outcome, awake: awake)
             PocketStore.widgetState = state
 
             let now = Date()
-            var entries = [PowerEntry(date: now, state: state, readyAt: PocketStore.readyAt)]
+            let status = PowerEntry.storedStatus(for: state)
+            var entries = [PowerEntry(date: now, state: state, readyAt: PocketStore.readyAt, status: status)]
             if let readyAt = PocketStore.readyAt, readyAt > now, state == "awake" {
-                entries.append(PowerEntry(date: readyAt, state: state, readyAt: readyAt))
+                entries.append(PowerEntry(date: readyAt, state: state, readyAt: readyAt, status: status))
             }
             completion(Timeline(entries: entries,
                                 policy: .after(now.addingTimeInterval(Self.refreshInterval))))
@@ -64,17 +68,31 @@ struct PowerEntry: TimelineEntry {
     let date: Date
     let state: String
     let readyAt: Date?
+    let status: String?  // from the last status read, when it agrees with state
+
+    // The app also publishes awake/asleep, so a stored status from before is shown only
+    // when it agrees.
+    static func storedStatus(for state: String) -> String? {
+        guard state == "awake" || state == "asleep",
+              PocketStore.widgetStatusAwake == (state == "awake") else { return nil }
+        return PocketStore.widgetStatus
+    }
 
     var caption: String? {
         switch state {
         case "awake":
-            guard let readyAt else { return nil }
-            return date >= readyAt ? "Should be ready"
-                : "Ready ~" + readyAt.formatted(date: .omitted, time: .shortened)
-        case "asleep": return nil
+            let heating = status?.hasPrefix("Heating") ?? false
+            if let readyAt, heating || status == nil {
+                let estimate = date >= readyAt ? "Should be ready"
+                    : "Ready ~" + readyAt.formatted(date: .omitted, time: .shortened)
+                return status.map { "\($0) · \(estimate)" } ?? estimate
+            }
+            return status
+        case "asleep": return status ?? "Asleep"
         case "unreachable": return "Offline"
         case "signin": return "Open Pocket to sign in"
         case "relink": return "Scan new code"
+        case "update": return "Update Decenza"
         default: return "Open Pocket to pair"
         }
     }
@@ -99,6 +117,8 @@ struct PowerWidgetView: View {
             if let caption = entry.caption {
                 Text(caption)
                     .font(.caption2.bold())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                     .foregroundStyle(.white)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)

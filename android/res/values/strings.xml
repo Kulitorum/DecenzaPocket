@@ -6,6 +6,16 @@
     <string name="widget_sign_in">Open Pocket to sign in</string>
     <string name="widget_relink">Scan new code</string>
     <string name="widget_pair">Open Pocket to pair</string>
+    <string name="widget_update">Update Decenza</string>
+    <string name="status_disconnected">Disconnected</string>
+    <string name="status_asleep">Asleep</string>
+    <string name="status_ready">Ready</string>
+    <string name="status_heating">Heating</string>
+    <string name="status_heating_temp">Heating %1$.0f °C</string>
+    <string name="status_brewing">Brewing</string>
+    <string name="status_steaming">Steaming</string>
+    <string name="status_hot_water">Hot water</string>
+    <string name="status_flushing">Flushing</string>
     <string name="channel_warmup">Warm-up</string>
     <string name="channel_ready">Machine ready</string>
     <string name="notification_sending">Sending to Decenza…</string>

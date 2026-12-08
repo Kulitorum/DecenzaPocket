@@ -23,8 +23,24 @@ Rectangle {
             cameraPermission.request()
     }
 
+    property bool useFrontCamera: false
+    function cameraAt(position) {
+        const cams = mediaDevices.videoInputs
+        for (let i = 0; i < cams.length; ++i)
+            if (cams[i].position === position)
+                return cams[i]
+        return null
+    }
+    readonly property var frontCamera: cameraAt(CameraDevice.FrontFace)
+    readonly property var backCamera: cameraAt(CameraDevice.BackFace)
+
+    MediaDevices { id: mediaDevices }
+
     CaptureSession {
-        camera: Camera { active: cameraPermission.status === Qt.PermissionStatus.Granted && root.visible }
+        camera: Camera {
+            cameraDevice: (root.useFrontCamera ? root.frontCamera : root.backCamera) ?? mediaDevices.defaultVideoInput
+            active: cameraPermission.status === Qt.PermissionStatus.Granted && root.visible
+        }
         videoOutput: preview
     }
     QrScanner {
@@ -45,7 +61,7 @@ Rectangle {
             Layout.alignment: Qt.AlignHCenter
         }
         Text {
-            text: qsTr("On the tablet, open Settings → Network, turn on Remote Web Access and scan its QR code.")
+            text: qsTr("Turn on Remote Web Access in Decenza to get the QR code: on the tablet, open Settings → Connections, turn on Remote Web Access on the Network card, then scan the code it shows.")
             color: Theme.textSecondaryColor
             font.pixelSize: Theme.bodySize
             wrapMode: Text.WordWrap
@@ -65,6 +81,14 @@ Rectangle {
                 anchors.fill: parent
                 fillMode: VideoOutput.PreserveAspectCrop
                 visible: cameraPermission.status === Qt.PermissionStatus.Granted
+            }
+            PocketButton {
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.margins: Theme.spacingMedium
+                visible: preview.visible && root.frontCamera !== null && root.backCamera !== null
+                text: root.useFrontCamera ? qsTr("Back camera") : qsTr("Front camera")
+                onClicked: root.useFrontCamera = !root.useFrontCamera
             }
             Text {
                 anchors.centerIn: parent
@@ -90,14 +114,12 @@ Rectangle {
         RowLayout {
             Layout.fillWidth: true
             spacing: Theme.spacingSmall
-            TextField {
+            PocketTextField {
                 id: linkField
                 Layout.fillWidth: true
                 placeholderText: qsTr("Or paste the remote link")
                 inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoAutoUppercase
-                color: Theme.textColor
-                Accessible.name: placeholderText
-                onAccepted: root.useLink(text)
+                        onAccepted: root.useLink(text)
             }
             PocketButton {
                 text: qsTr("Use link")

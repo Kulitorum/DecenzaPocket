@@ -2,13 +2,13 @@ import Foundation
 import UserNotifications
 
 // The iOS ready alert: a local notification at the wake time plus this machine's average
-// warm-up time. It is an estimate, worded as one, and withdrawn when the machine sleeps.
+// warm-up time, Decenza's when it sends one, else the median of the warm-ups Pocket has seen. It is an estimate, worded as one, and withdrawn when the machine sleeps.
 enum ReadyEstimate {
     private static let identifier = "pocket.ready"
 
     static func schedule(averageWarmupSec: Int?) {
         cancel()
-        guard let seconds = averageWarmupSec, seconds > 0 else { return }
+        guard let seconds = averageWarmupSec ?? PocketStore.localAverageWarmupSec, seconds > 0 else { return }
         PocketStore.readyAt = Date().addingTimeInterval(TimeInterval(seconds))
         let content = UNMutableNotificationContent()
         content.title = "Your machine should be ready"

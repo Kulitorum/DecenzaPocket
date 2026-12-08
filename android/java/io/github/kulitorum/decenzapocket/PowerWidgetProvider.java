@@ -39,17 +39,23 @@ public class PowerWidgetProvider extends AppWidgetProvider {
         views.setImageViewResource(R.id.widget_icon,
                 "awake".equals(state) ? R.drawable.widget_on : R.drawable.widget_off);
 
-        int caption;
+        String caption;
         switch (state) {
-            case "awake": case "asleep": caption = 0; break;
-            case "unreachable": caption = R.string.widget_unreachable; break;
-            case "signin": caption = R.string.widget_sign_in; break;
-            case "relink": caption = R.string.widget_relink; break;
-            default: caption = R.string.widget_pair; break;
+            case "awake": caption = PocketNative.widgetStatus(context, state); break;
+            case "asleep": {
+                String status = PocketNative.widgetStatus(context, state);
+                caption = status != null ? status : context.getString(R.string.status_asleep);
+                break;
+            }
+            case "unreachable": caption = context.getString(R.string.widget_unreachable); break;
+            case "signin": caption = context.getString(R.string.widget_sign_in); break;
+            case "relink": caption = context.getString(R.string.widget_relink); break;
+            case "update": caption = context.getString(R.string.widget_update); break;
+            default: caption = context.getString(R.string.widget_pair); break;
         }
-        views.setViewVisibility(R.id.widget_caption, caption == 0 ? View.GONE : View.VISIBLE);
-        if (caption != 0)
-            views.setTextViewText(R.id.widget_caption, context.getString(caption));
+        views.setViewVisibility(R.id.widget_caption, caption == null ? View.GONE : View.VISIBLE);
+        if (caption != null)
+            views.setTextViewText(R.id.widget_caption, caption);
 
         // A state only Pocket can resolve opens Pocket; the rest toggle power.
         PendingIntent tap;

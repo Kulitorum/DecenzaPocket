@@ -47,7 +47,7 @@ void publishWidgetState(const QString& state)
         context().object(), QJniObject::fromString(state).object<jstring>());
 }
 
-// The tracker reads the average warm-up time from status itself.
+// The tracker reads the average warm-up time from status itself, and times the warm-up.
 bool startReadyAlert(std::optional<int>)
 {
     QJniObject::callStaticMethod<void>(kPocketNative, "startWarmupTracking",
@@ -56,6 +56,7 @@ bool startReadyAlert(std::optional<int>)
 }
 
 void cancelReadyAlert() {}  // the tracker stops itself on Sleep
+void recordWarmup(int) {}   // the tracker records every warm-up it follows
 
 void requestNotificationPermission()
 {

@@ -16,7 +16,7 @@ namespace NativeBridge {
 PocketCredentials loadCredentials();
 void saveCredentials(const PocketCredentials& credentials);
 
-// The widget's state: "awake", "asleep", "unreachable", "signin" or "relink";
+// The widget's state: "awake", "asleep", "unreachable", "signin", "relink" or "update";
 // empty when unpaired. Redraws the widget.
 void publishWidgetState(const QString& state);
 
@@ -25,6 +25,8 @@ void publishWidgetState(const QString& state);
 bool startReadyAlert(std::optional<int> averageWarmupSec);
 // Withdraws a pending estimated-ready notification (iOS).
 void cancelReadyAlert();
+// A Sleep-to-Ready time the app saw; the estimate uses their median when Decenza sends none.
+void recordWarmup(int seconds);
 
 void requestNotificationPermission();
 

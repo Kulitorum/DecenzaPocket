@@ -35,11 +35,17 @@ public class WarmupWorker extends Worker {
             PocketApi.Result result = PocketApi.status(context);
             if (result.outcome == PocketApi.Outcome.OK) {
                 JSONObject status = result.body;
-                boolean awake = status.optBoolean("isAwake", false);
-                average = status.isNull("averageWarmupSec") ? -1 : status.optInt("averageWarmupSec", -1);
+                boolean awake = status.optBoolean("awake", false);
+                // Decenza's own average when it has one, else the warm-ups Pocket has timed.
+                average = status.optInt("averageWarmupSec", -1);
+                if (average <= 0)
+                    average = PocketNative.localAverageWarmup(context);
+                PocketNative.publishStatus(context, status);
                 PocketNative.publishWidgetState(context, result.widgetState(awake));
                 seenAwake |= awake;
-                if ("Ready".equals(status.optString("phase"))) {
+                if (isReady(status)) {
+                    if (seenAwake)
+                        PocketNative.recordWarmup(context, (int) elapsedSec);
                     Notifications.ready(context);
                     break;
                 }
@@ -62,8 +68,17 @@ public class WarmupWorker extends Worker {
         return Result.success();
     }
 
+    // MachineState's Ready (machinestate.cpp in Decenza): idle, and ready or stabilising.
+    private static boolean isReady(JSONObject status) {
+        String state = status.optString("state");
+        String substate = status.optString("substate");
+        return ("Idle".equals(state) || "SchedIdle".equals(state))
+                && ("Ready".equals(substate) || "Stabilising".equals(substate));
+    }
+
     private static String progressText(Context context, double temperature, int average, long elapsedSec) {
-        String text = context.getString(R.string.notification_warming, temperature);
+        String text = temperature > 0 ? context.getString(R.string.notification_warming, temperature)
+                                      : context.getString(R.string.notification_waking);
         if (average > 0) {
             long minutes = Math.max(1, (average - elapsedSec + 59) / 60);
             text += " · " + context.getString(R.string.notification_minutes_left, minutes);

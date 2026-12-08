@@ -15,7 +15,9 @@
 
 #include "core/nativebridge.h"
 #include "core/notificationmanager.h"
+#include "core/webviewsizing.h"
 #include "network/pocketclient.h"
+#include "network/themesync.h"
 #include "pairing/qrscanner.h"
 #include "version.h"
 
@@ -35,12 +37,12 @@ int main(int argc, char *argv[])
         if (QByteArray(argv[i]) != "--ss") continue;
         QByteArray spec(argv[i + 1]);
         int scale = 3;
-        const int at = spec.indexOf('@');
+        const qsizetype at = spec.indexOf('@');
         if (at > 0) {
             scale = qMax(1, spec.mid(at + 1).toInt());
             spec = spec.left(at);
         }
-        const int x = spec.indexOf('x');
+        const qsizetype x = spec.indexOf('x');
         if (x <= 0) break;
         bool wOk = false, hOk = false;
         const int w = spec.left(x).toInt(&wOk);
@@ -80,9 +82,13 @@ int main(int argc, char *argv[])
     qmlRegisterType<QrScanner>("DecenzaPocket", 1, 0, "QrScanner");
     qmlRegisterUncreatableType<PocketClient>("DecenzaPocket", 1, 0, "PocketClient",
                                              QStringLiteral("Use the Pocket context property"));
+    WebViewSizing webViewSizing;
+    ThemeSync themeSync(pocket.webSession());
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty("Pocket", &pocket);
     engine.rootContext()->setContextProperty("Notifications", &notifications);
+    engine.rootContext()->setContextProperty("WebViewSizing", &webViewSizing);
+    engine.rootContext()->setContextProperty("DecenzaTheme", &themeSync);
     engine.rootContext()->setContextProperty("AppVersion", QStringLiteral(VERSION_STRING));
     engine.addImportPath(QStringLiteral("qrc:/qml"));
     engine.load(QUrl(QStringLiteral("qrc:/qml/Main.qml")));

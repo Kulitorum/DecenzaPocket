@@ -24,6 +24,6 @@
         <string>com.apple.widgetkit-extension</string>
     </dict>
     <key>MinimumOSVersion</key>
-    <string>17.0</string>
+    <string>18.0</string>
 </dict>
 </plist>
