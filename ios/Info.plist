@@ -10,6 +10,8 @@
     <string>DecenzaPocket</string>
     <key>CFBundleIdentifier</key>
     <string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+    <key>PocketAppGroup</key>
+    <string>$(POCKET_APP_GROUP)</string>
     <key>CFBundleName</key>
     <string>DecenzaPocket</string>
     <key>CFBundlePackageType</key>

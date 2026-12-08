@@ -18,6 +18,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.kulitorum.decenzapocket.PowerWidget
+        POCKET_APP_GROUP: group.io.github.kulitorum.decenzapocket
         SWIFT_VERSION: "5.9"
         GENERATE_INFOPLIST_FILE: NO
         INFOPLIST_FILE: Info.plist
@@ -28,4 +29,4 @@ targets:
       path: PowerWidgetExtension.entitlements
       properties:
         com.apple.security.application-groups:
-          - group.io.github.kulitorum.decenzapocket
+          - $(POCKET_APP_GROUP)

@@ -14,7 +14,14 @@ struct PocketCredentials: Codable, Equatable {
 }
 
 enum PocketStore {
-    static let appGroup = "group.io.github.kulitorum.decenzapocket"
+    // The POCKET_APP_GROUP build setting, which also fills the entitlements.
+    static let appGroup: String = {
+        guard let group = Bundle.main.object(forInfoDictionaryKey: "PocketAppGroup") as? String,
+              !group.isEmpty, !group.hasPrefix("$(") else {
+            fatalError("PocketAppGroup missing from Info.plist: POCKET_APP_GROUP is not set")
+        }
+        return group
+    }()
 
     private static var defaults: UserDefaults? { UserDefaults(suiteName: appGroup) }
     private static let keychainQuery: [String: Any] = [

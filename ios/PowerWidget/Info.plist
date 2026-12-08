@@ -6,6 +6,8 @@
     <string>Decenza Power</string>
     <key>CFBundleIdentifier</key>
     <string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+    <key>PocketAppGroup</key>
+    <string>$(POCKET_APP_GROUP)</string>
     <key>CFBundleExecutable</key>
     <string>$(EXECUTABLE_NAME)</string>
     <key>CFBundleName</key>

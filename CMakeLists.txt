@@ -46,6 +46,16 @@ if(ANDROID)
 elseif(IOS)
     # The store and ready estimate in ios/Shared are compiled into the widget too (project.yml).
     enable_language(Swift)
+    # Qt 6.12.1 puts "-idirafter <include>" on Qt6::Platform for every language
+    # (qtbase/cmake/QtPlatformTargetHelpers.cmake:29-30), and swiftc rejects it.
+    # Keep it off Swift. QTBUG: to be filed.
+    get_target_property(_pocket_platform_opts Qt6::Platform INTERFACE_COMPILE_OPTIONS)
+    if(_pocket_platform_opts)
+        list(TRANSFORM _pocket_platform_opts
+            REPLACE "^(SHELL:-idirafter .*)$" "$<$<NOT:$<COMPILE_LANGUAGE:Swift>>:\\1>")
+        set_target_properties(Qt6::Platform PROPERTIES
+            INTERFACE_COMPILE_OPTIONS "${_pocket_platform_opts}")
+    endif()
     list(APPEND SOURCES
         src/core/nativebridge_ios.mm
         ios/PocketBridge.swift
@@ -143,8 +153,21 @@ if(ANDROID)
 endif()
 
 if(IOS)
+    # Bundle ID, App Group and team can be overridden for local dev builds, since Apple
+    # ties the App ID and App Group to one team:
+    #   cmake ... -DIOS_BUNDLE_ID=com.yourname.decenzapocket -DIOS_DEVELOPMENT_TEAM=YOURTEAMID
+    # The App Group follows the bundle ID unless IOS_APP_GROUP is given. The widget
+    # (ios/PowerWidget/project.yml) is built by CI only and keeps the defaults.
+    if(NOT IOS_BUNDLE_ID)
+        set(IOS_BUNDLE_ID "io.github.kulitorum.decenzapocket")
+    endif()
+    if(NOT IOS_APP_GROUP)
+        set(IOS_APP_GROUP "group.${IOS_BUNDLE_ID}")
+    endif()
     set_target_properties(DecenzaPocket PROPERTIES
-        MACOSX_BUNDLE_GUI_IDENTIFIER "io.github.kulitorum.decenzapocket"
+        MACOSX_BUNDLE_GUI_IDENTIFIER "${IOS_BUNDLE_ID}"
+        XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "${IOS_BUNDLE_ID}"
+        XCODE_ATTRIBUTE_POCKET_APP_GROUP "${IOS_APP_GROUP}"
         MACOSX_BUNDLE_BUNDLE_VERSION "${CURRENT_VERSION_CODE}"
         MACOSX_BUNDLE_SHORT_VERSION_STRING "${CMAKE_PROJECT_VERSION}"
         MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/ios/Info.plist"
@@ -156,6 +179,11 @@ if(IOS)
     set_target_properties(DecenzaPocket PROPERTIES
         XCODE_ATTRIBUTE_CODE_SIGN_ENTITLEMENTS "${CMAKE_CURRENT_SOURCE_DIR}/ios/DecenzaPocket.entitlements"
     )
+    if(IOS_DEVELOPMENT_TEAM)
+        set_target_properties(DecenzaPocket PROPERTIES
+            XCODE_ATTRIBUTE_DEVELOPMENT_TEAM "${IOS_DEVELOPMENT_TEAM}"
+        )
+    endif()
 
     # Add iOS asset catalog for app icon
     target_sources(DecenzaPocket PRIVATE
