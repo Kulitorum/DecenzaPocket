@@ -34,27 +34,33 @@ struct PowerTimelineProvider: TimelineProvider {
 
     func getSnapshot(in context: Context, completion: @escaping (PowerEntry) -> Void) {
         completion(PowerEntry(date: Date(), state: PocketStore.widgetState, readyAt: PocketStore.readyAt,
-                              status: PowerEntry.storedStatus(for: PocketStore.widgetState)))
+                              status: PowerEntry.storedStatus(for: PocketStore.widgetState),
+                              heating: PocketStore.widgetStatusHeating))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<PowerEntry>) -> Void) {
         Task {
             let outcome = await PocketAPI.status()
-            var awake = false
+            let state: String
             if case .ok(let status) = outcome {
-                awake = status["awake"] as? Bool ?? false
+                let awake = status["awake"] as? Bool ?? false
                 if !awake { ReadyEstimate.cancel() }
-                PocketStore.widgetStatus = PocketAPI.statusText(status)
-                PocketStore.widgetStatusAwake = awake
+                state = PocketAPI.widgetState(outcome, awake: awake)
+                PocketStore.publishWidgetState(state, status: PocketAPI.statusText(status),
+                                               heating: PocketAPI.isHeating(status))
+            } else {
+                state = PocketAPI.widgetState(outcome, awake: false)
+                PocketStore.widgetState = state
             }
-            let state = PocketAPI.widgetState(outcome, awake: awake)
-            PocketStore.widgetState = state
 
             let now = Date()
             let status = PowerEntry.storedStatus(for: state)
-            var entries = [PowerEntry(date: now, state: state, readyAt: PocketStore.readyAt, status: status)]
+            let heating = PocketStore.widgetStatusHeating
+            var entries = [PowerEntry(date: now, state: state, readyAt: PocketStore.readyAt, status: status,
+                                      heating: heating)]
             if let readyAt = PocketStore.readyAt, readyAt > now, state == "awake" {
-                entries.append(PowerEntry(date: readyAt, state: state, readyAt: readyAt, status: status))
+                entries.append(PowerEntry(date: readyAt, state: state, readyAt: readyAt, status: status,
+                                          heating: heating))
             }
             completion(Timeline(entries: entries,
                                 policy: .after(now.addingTimeInterval(Self.refreshInterval))))
@@ -68,32 +74,29 @@ struct PowerEntry: TimelineEntry {
     let date: Date
     let state: String
     let readyAt: Date?
-    let status: String?  // from the last status read, when it agrees with state
+    let status: String?  // from the status read behind state; nil without one
+    var heating = false
 
-    // The app also publishes awake/asleep, so a stored status from before is shown only
-    // when it agrees.
     static func storedStatus(for state: String) -> String? {
-        guard state == "awake" || state == "asleep",
-              PocketStore.widgetStatusAwake == (state == "awake") else { return nil }
+        guard state == "awake" || state == "asleep" else { return nil }
         return PocketStore.widgetStatus
     }
 
     var caption: String? {
         switch state {
         case "awake":
-            let heating = status?.hasPrefix("Heating") ?? false
             if let readyAt, heating || status == nil {
-                let estimate = date >= readyAt ? "Should be ready"
-                    : "Ready ~" + readyAt.formatted(date: .omitted, time: .shortened)
+                let estimate = date >= readyAt ? String(localized: "Should be ready")
+                    : String(localized: "Ready ~\(readyAt.formatted(date: .omitted, time: .shortened))")
                 return status.map { "\($0) · \(estimate)" } ?? estimate
             }
             return status
-        case "asleep": return status ?? "Asleep"
-        case "unreachable": return "Offline"
-        case "signin": return "Open Pocket to sign in"
-        case "relink": return "Scan new code"
-        case "update": return "Update Decenza"
-        default: return "Open Pocket to pair"
+        case "asleep": return status ?? String(localized: "Asleep")
+        case "unreachable": return String(localized: "Offline")
+        case "signin": return String(localized: "Open Pocket to sign in")
+        case "relink": return String(localized: "Scan new code")
+        case "update": return String(localized: "Update Decenza")
+        default: return String(localized: "Open Pocket to pair")
         }
     }
 

@@ -28,6 +28,7 @@ public class WarmupWorker extends Worker {
         setForegroundAsync(Notifications.progress(context, context.getString(R.string.notification_waking)));
         long start = SystemClock.elapsedRealtime();
         boolean seenAwake = false;
+        boolean seenHeating = false;
         int average = -1;
 
         while (!isStopped()) {
@@ -40,11 +41,12 @@ public class WarmupWorker extends Worker {
                 average = status.optInt("averageWarmupSec", -1);
                 if (average <= 0)
                     average = PocketNative.localAverageWarmup(context);
-                PocketNative.publishStatus(context, status);
-                PocketNative.publishWidgetState(context, result.widgetState(awake));
+                PocketNative.publishWidgetState(context, result.widgetState(awake), status);
                 seenAwake |= awake;
-                if (isReady(status)) {
-                    if (seenAwake)
+                // A machine already Ready at the first poll was not warmed up by this wake.
+                seenHeating |= PocketApi.isHeating(status);
+                if (PocketApi.isReady(status)) {
+                    if (seenHeating)
                         PocketNative.recordWarmup(context, (int) elapsedSec);
                     Notifications.ready(context);
                     break;
@@ -66,14 +68,6 @@ public class WarmupWorker extends Worker {
             }
         }
         return Result.success();
-    }
-
-    // MachineState's Ready (machinestate.cpp in Decenza): idle, and ready or stabilising.
-    private static boolean isReady(JSONObject status) {
-        String state = status.optString("state");
-        String substate = status.optString("substate");
-        return ("Idle".equals(state) || "SchedIdle".equals(state))
-                && ("Ready".equals(substate) || "Stabilising".equals(substate));
     }
 
     private static String progressText(Context context, double temperature, int average, long elapsedSec) {

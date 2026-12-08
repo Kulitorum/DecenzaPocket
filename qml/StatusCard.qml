@@ -5,67 +5,80 @@ Rectangle {
     id: root
     color: Theme.surfaceColor
     radius: Theme.cardRadius
+    implicitHeight: column.implicitHeight + 2 * Theme.spacingLarge
 
-    property string machineState: "Disconnected"
-    property string machinePhase: ""
+    // Decenza's MachineState phase name (machinephase.h); "" while the DE1 is not connected.
+    property string phase: ""
     property double temperature: 0
     property double waterLevelMl: 0
-    property bool isHeating: false
-    property bool isReady: false
     property bool connected: false
 
-    function stateColor() {
-        var display = displayState()
-        if (!connected || display === "Sleep" || display === "Unknown")
+    readonly property string phaseLabel: {
+        if (!connected)
+            return qsTr("Disconnected")
+        switch (phase) {
+        case "Sleep": return qsTr("Asleep")
+        case "Idle": return qsTr("Idle")
+        case "Heating": return qsTr("Heating")
+        case "Ready": return qsTr("Ready")
+        case "EspressoPreheating": return qsTr("Preheating")
+        case "Preinfusion": return qsTr("Preinfusion")
+        case "Pouring": return qsTr("Pouring")
+        case "Ending": return qsTr("Ending")
+        case "Steaming": return qsTr("Steaming")
+        case "SteamPurge": return qsTr("Purging steam")
+        case "HotWater": return qsTr("Hot water")
+        case "Flushing": return qsTr("Flushing")
+        case "Refill": return qsTr("Refilling")
+        case "Descaling": return qsTr("Descaling")
+        case "Cleaning": return qsTr("Cleaning")
+        case "Transport": return qsTr("Transport mode")
+        default: return qsTr("Disconnected")
+        }
+    }
+    readonly property color phaseColor: {
+        if (!connected || phase === "Sleep" || phase === "Disconnected" || phase === "")
             return Theme.textSecondaryColor
-        if (display === "Heating")
+        if (phase === "Heating")
             return Theme.warningColor
-        if (display === "Ready" || display === "Idle")
+        if (phase === "Ready" || phase === "Idle")
             return Theme.successColor
         return Theme.primaryColor
     }
 
-    function displayState() {
-        if (!connected) return qsTr("Disconnected")
-        // Prefer phase (Heating, Ready, etc.) over raw BLE state
-        if (machinePhase && machinePhase !== "Disconnected")
-            return machinePhase
-        return machineState || "Disconnected"
-    }
-
     ColumnLayout {
+        id: column
         anchors.fill: parent
         anchors.margins: Theme.spacingLarge
         spacing: Theme.spacingMedium
 
-        // State indicator
         RowLayout {
             spacing: Theme.spacingSmall
             Layout.alignment: Qt.AlignHCenter
             Rectangle {
-                width: 12; height: 12; radius: 6
-                color: root.stateColor()
+                implicitWidth: Theme.statusDotSize
+                implicitHeight: Theme.statusDotSize
+                radius: Theme.statusDotSize / 2
+                color: root.phaseColor
             }
             Text {
-                text: root.displayState()
-                color: root.stateColor()
+                text: root.phaseLabel
+                color: root.phaseColor
                 font.pixelSize: Theme.titleSize
                 font.bold: true
             }
         }
 
-        // Temperature
         Text {
-            text: root.temperature > 0
-                  ? root.temperature.toFixed(1) + "\u00B0C"
-                  : "--\u00B0C"
+            text: root.connected && root.temperature > 0
+                  ? qsTr("%1°C").arg(root.temperature.toFixed(1))
+                  : qsTr("--°C")
             color: Theme.textColor
             font.pixelSize: Theme.valueSize
             font.bold: true
             Layout.alignment: Qt.AlignHCenter
         }
 
-        // Water level
         RowLayout {
             Layout.alignment: Qt.AlignHCenter
             spacing: Theme.spacingSmall
@@ -75,9 +88,7 @@ Rectangle {
                 font.pixelSize: Theme.bodySize
             }
             Text {
-                text: root.waterLevelMl > 0
-                      ? Math.round(root.waterLevelMl) + " ml"
-                      : "-- ml"
+                text: root.connected ? qsTr("%1 ml").arg(Math.round(root.waterLevelMl)) : qsTr("-- ml")
                 color: Theme.textColor
                 font.pixelSize: Theme.bodySize
                 font.bold: true

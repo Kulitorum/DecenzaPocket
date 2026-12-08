@@ -2,7 +2,7 @@
 
 #include <QObject>
 #include <QPointer>
-#include <QSet>
+#include <QHash>
 #include <QVariantMap>
 
 class QRemoteObjectDynamicReplica;
@@ -21,6 +21,8 @@ public:
     void open(const QString& host, const QByteArray& cookieHeader,
               const QString& packageId, const QString& hostId);
     void close();
+    // Each call pings; a socket that did not answer the previous call's ping is closed.
+    void checkAlive();
     bool isOpen() const;
     bool isReady() const { return m_ready; }
 
@@ -61,7 +63,8 @@ private:
     QPointer<QRemoteObjectDynamicReplica> m_machineControl;
     QPointer<QRemoteObjectDynamicReplica> m_profile;
     QPointer<QRemoteObjectDynamicReplica> m_recipe;
-    QSet<QString> m_pending;  // our own request ids; completions reach every client
+    QHash<QString, QString> m_pending;  // our request ids and their operations; completions reach every client
+    bool m_awaitingPong = false;
     bool m_ready = false;
     quint64 m_generation = 0;  // a lost socket reports only for the session it belonged to
 };

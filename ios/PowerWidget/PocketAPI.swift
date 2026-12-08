@@ -30,24 +30,27 @@ enum PocketAPI {
         await request("POST", wake ? "/api/power/wake" : "/api/power/sleep")
     }
 
-    // Asleep, Heating 85°C, Ready, or what the machine is doing. Ready is MachineState's
-    // (machinestate.cpp in Decenza): idle, and ready or stabilising.
+    // Decenza's MachineState phase (machinephase.h), so Ready here is Ready on the tablet.
+    static func isHeating(_ status: [String: Any]) -> Bool { status["phase"] as? String == "Heating" }
+
+    // Asleep, Heating 85°C, Ready, or what the machine is doing.
     static func statusText(_ status: [String: Any]) -> String {
-        guard status["connected"] as? Bool ?? false else { return "Disconnected" }
-        guard status["awake"] as? Bool ?? false else { return "Asleep" }
-        let state = status["state"] as? String ?? ""
-        let substate = status["substate"] as? String ?? ""
-        if state == "Idle" || state == "SchedIdle" {
-            if substate == "Ready" || substate == "Stabilising" { return "Ready" }
+        guard status["connected"] as? Bool ?? false else { return String(localized: "Disconnected") }
+        guard status["awake"] as? Bool ?? false else { return String(localized: "Asleep") }
+        switch status["phase"] as? String ?? "" {
+        case "Ready": return String(localized: "Ready")
+        case "Heating":
             let temperature = status["temperature"] as? Double ?? 0
-            return temperature > 0 ? "Heating \(Int(temperature.rounded()))°C" : "Heating"
-        }
-        switch state {
-        case "Espresso": return "Brewing"
-        case "Steam": return "Steaming"
-        case "HotWater": return "Hot water"
-        case "HotWaterRinse": return "Flushing"
-        default: return state
+            return temperature > 0 ? String(localized: "Heating \(Int(temperature.rounded()))°C")
+                                   : String(localized: "Heating")
+        case "EspressoPreheating", "Preinfusion", "Pouring", "Ending": return String(localized: "Brewing")
+        case "Steaming", "SteamPurge": return String(localized: "Steaming")
+        case "HotWater": return String(localized: "Hot water")
+        case "Flushing": return String(localized: "Flushing")
+        case "Refill": return String(localized: "Refilling")
+        case "Descaling": return String(localized: "Descaling")
+        case "Cleaning": return String(localized: "Cleaning")
+        default: return String(localized: "Idle")
         }
     }
 
@@ -93,14 +96,15 @@ enum PocketAPI {
             PocketStore.credentials = credentials
             return .signIn
         }
-        guard (200..<300).contains(status) else { return .unreachable }
-        return .ok((try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:])
+        guard (200..<300).contains(status),
+              let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return .unreachable }
+        return .ok(body)
     }
 
-    // No answer, or the Funnel's gateway error for none.
+    // No answer, or the Funnel's gateway error for none. Decenza's own 5xx is an answer.
     private static func dropped(_ answer: (Int, Data)?) -> Bool {
         guard let (status, _) = answer else { return true }
-        return status >= 500
+        return status == 502 || status == 504
     }
 
     private struct Refused: Error { let outcome: Outcome }

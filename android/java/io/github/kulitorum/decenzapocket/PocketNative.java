@@ -39,26 +39,27 @@ public final class PocketNative {
             publishWidgetState(context, "");
     }
 
+    // A state with no status read behind it: an earlier status no longer describes the machine.
     public static void publishWidgetState(Context context, String state) {
-        PocketApi.prefs(context).edit().putString("widget_state", state).apply();
+        PocketApi.prefs(context).edit()
+                .putString("widget_state", state)
+                .putString("widget_status", "")
+                .apply();
         PowerWidgetProvider.refreshAll(context);
     }
 
-    // A status read: its text, for the widget to show while the widget's state agrees with it.
-    static void publishStatus(Context context, org.json.JSONObject status) {
+    // A state and the status read it came from.
+    static void publishWidgetState(Context context, String state, org.json.JSONObject status) {
         PocketApi.prefs(context).edit()
+                .putString("widget_state", state)
                 .putString("widget_status", PocketApi.statusText(context, status))
-                .putBoolean("widget_status_awake", status.optBoolean("awake", false))
                 .apply();
+        PowerWidgetProvider.refreshAll(context);
     }
 
-    // The app also publishes awake/asleep, so a stored status from before is shown only when
-    // it agrees; null otherwise.
+    // The caption for an awake or asleep widget; null when no status read stands behind it.
     static String widgetStatus(Context context, String state) {
         if (!"awake".equals(state) && !"asleep".equals(state))
-            return null;
-        boolean statusAwake = PocketApi.prefs(context).getBoolean("widget_status_awake", false);
-        if (statusAwake != "awake".equals(state))
             return null;
         String status = PocketApi.prefs(context).getString("widget_status", "");
         return status.isEmpty() ? null : status;

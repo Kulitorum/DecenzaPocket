@@ -49,28 +49,41 @@ final class PocketApi {
 
     private PocketApi() {}
 
-    // Asleep, Heating 85°C, Ready, or what the machine is doing. Ready is MachineState's
-    // (machinestate.cpp in Decenza): idle, and ready or stabilising.
+    // Decenza's MachineState phase (machinephase.h), so Ready here is Ready on the tablet.
+    static boolean isReady(JSONObject status) {
+        return "Ready".equals(status.optString("phase"));
+    }
+
+    static boolean isHeating(JSONObject status) {
+        return "Heating".equals(status.optString("phase"));
+    }
+
+    // Asleep, Heating 85°C, Ready, or what the machine is doing.
     static String statusText(Context context, JSONObject status) {
         if (!status.optBoolean("connected", false))
             return context.getString(R.string.status_disconnected);
         if (!status.optBoolean("awake", false))
             return context.getString(R.string.status_asleep);
-        String state = status.optString("state");
-        String substate = status.optString("substate");
-        if ("Idle".equals(state) || "SchedIdle".equals(state)) {
-            if ("Ready".equals(substate) || "Stabilising".equals(substate))
-                return context.getString(R.string.status_ready);
-            double temperature = status.optDouble("temperature", 0);
-            return temperature > 0 ? context.getString(R.string.status_heating_temp, temperature)
-                                   : context.getString(R.string.status_heating);
-        }
-        switch (state) {
-            case "Espresso": return context.getString(R.string.status_brewing);
-            case "Steam": return context.getString(R.string.status_steaming);
+        String phase = status.optString("phase");
+        switch (phase) {
+            case "Ready": return context.getString(R.string.status_ready);
+            case "Heating": {
+                double temperature = status.optDouble("temperature", 0);
+                return temperature > 0 ? context.getString(R.string.status_heating_temp, temperature)
+                                       : context.getString(R.string.status_heating);
+            }
+            case "EspressoPreheating":
+            case "Preinfusion":
+            case "Pouring":
+            case "Ending": return context.getString(R.string.status_brewing);
+            case "Steaming":
+            case "SteamPurge": return context.getString(R.string.status_steaming);
             case "HotWater": return context.getString(R.string.status_hot_water);
-            case "HotWaterRinse": return context.getString(R.string.status_flushing);
-            default: return state;
+            case "Flushing": return context.getString(R.string.status_flushing);
+            case "Refill": return context.getString(R.string.status_refill);
+            case "Descaling": return context.getString(R.string.status_descaling);
+            case "Cleaning": return context.getString(R.string.status_cleaning);
+            default: return context.getString(R.string.status_idle);
         }
     }
 
@@ -120,15 +133,15 @@ final class PocketApi {
         if (response.code / 100 != 2)
             return new Result(Outcome.UNREACHABLE, null);
         try {
-            return new Result(Outcome.OK, new JSONObject(response.body.isEmpty() ? "{}" : response.body));
+            return new Result(Outcome.OK, new JSONObject(response.body));
         } catch (Exception e) {
-            return new Result(Outcome.OK, new JSONObject());
+            return new Result(Outcome.UNREACHABLE, null);
         }
     }
 
-    // No answer, or the Funnel's gateway error for none.
+    // No answer, or the Funnel's gateway error for none. Decenza's own 5xx is an answer.
     private static boolean dropped(Response response) {
-        return response == null || response.code == 0 || response.code >= 500;
+        return response == null || response.code == 0 || response.code == 502 || response.code == 504;
     }
 
     // Null when admitted; otherwise why not.

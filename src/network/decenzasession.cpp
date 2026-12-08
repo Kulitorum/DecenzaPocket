@@ -8,6 +8,8 @@
 #include <QUuid>
 #include <QWebSocket>
 
+#include <utility>
+
 namespace {
 
 // Adapted from Qt Remote Objects examples/remoteobjects/websockets: one binary WebSocket
@@ -75,6 +77,7 @@ void DecenzaSession::open(const QString& host, const QByteArray& cookieHeader,
     // A refused handshake reports errorOccurred without disconnected.
     connect(m_socket, &QWebSocket::disconnected, this, &DecenzaSession::socketLost);
     connect(m_socket, &QWebSocket::errorOccurred, this, &DecenzaSession::socketLost);
+    connect(m_socket, &QWebSocket::pong, this, [this] { m_awaitingPong = false; });
     m_socket->open(request);
 }
 
@@ -90,6 +93,20 @@ void DecenzaSession::socketLost()
     }, Qt::QueuedConnection);
 }
 
+void DecenzaSession::checkAlive()
+{
+    if (!m_socket)
+        return;
+    // The last check's ping went unanswered, or the handshake never finished: the socket
+    // is dead or stalled, and QWebSocket has no timeout of its own for either.
+    if (m_awaitingPong) {
+        socketLost();
+        return;
+    }
+    m_awaitingPong = true;
+    m_socket->ping();
+}
+
 bool DecenzaSession::isOpen() const
 {
     return m_node;
@@ -99,7 +116,14 @@ void DecenzaSession::close()
 {
     ++m_generation;
     m_ready = false;
-    m_pending.clear();
+    m_awaitingPong = false;
+    // A request close() abandons gets no completion; report it rather than drop it.
+    const QHash<QString, QString> abandoned = std::exchange(m_pending, {});
+    for (const QString& operation : abandoned)
+        emit operationFinished(operation, false, tr("The connection to Decenza closed."));
+    // The node goes later; until then its socket must not reach this session or the next.
+    if (m_socket)
+        m_socket->disconnect(this);
     delete m_hostSession;
     delete m_machineControl;
     delete m_profile;
@@ -112,6 +136,8 @@ void DecenzaSession::close()
 
 void DecenzaSession::acquire()
 {
+    if (!m_node || sender() != m_socket)
+        return;
     m_node->addClientSideConnection(new WebSocketDevice(m_socket, m_node));
     m_hostSession = m_node->acquireDynamic(QStringLiteral("HostSessionState"));
     m_machineControl = m_node->acquireDynamic(QStringLiteral("MachineControlState"));
@@ -176,10 +202,13 @@ void DecenzaSession::execute(const QString& operation, const QString& contextId)
         return;
     }
     const QString requestId = QUuid::createUuid().toString(QUuid::WithoutBraces);
-    m_pending.insert(requestId);
-    QMetaObject::invokeMethod(m_machineControl, "execute", Q_ARG(QString, requestId),
-                              Q_ARG(QString, operation), Q_ARG(QVariantMap, QVariantMap()),
-                              Q_ARG(QString, contextId));
+    if (!QMetaObject::invokeMethod(m_machineControl, "execute", Q_ARG(QString, requestId),
+                                   Q_ARG(QString, operation), Q_ARG(QVariantMap, QVariantMap()),
+                                   Q_ARG(QString, contextId))) {
+        emit operationFinished(operation, false, tr("This Decenza does not offer %1.").arg(operation));
+        return;
+    }
+    m_pending.insert(requestId, operation);
 }
 
 void DecenzaSession::onSnapshotChanged() { emit machineChanged(); }

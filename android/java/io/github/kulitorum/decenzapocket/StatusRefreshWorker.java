@@ -20,8 +20,9 @@ public class StatusRefreshWorker extends Worker {
         PocketApi.Result result = PocketApi.status(context);
         boolean awake = result.body != null && result.body.optBoolean("awake", false);
         if (result.outcome == PocketApi.Outcome.OK)
-            PocketNative.publishStatus(context, result.body);
-        PocketNative.publishWidgetState(context, result.widgetState(awake));
+            PocketNative.publishWidgetState(context, result.widgetState(awake), result.body);
+        else
+            PocketNative.publishWidgetState(context, result.widgetState(awake));
         return Result.success();
     }
 }

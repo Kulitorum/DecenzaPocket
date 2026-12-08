@@ -34,7 +34,7 @@ Rectangle {
 
     BottomBar {
         id: bottomBar
-        title: qsTr("Web interface")
+        title: qsTr("Web Interface")
         showBackButton: true
         onBackClicked: root.back()
     }

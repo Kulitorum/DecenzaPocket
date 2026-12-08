@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 
 Rectangle {
@@ -32,46 +31,18 @@ Rectangle {
             }
         }
 
-        Rectangle {
+        SettingsSwitchRow {
             Layout.fillWidth: true
-            implicitHeight: 56
-            color: Theme.surfaceColor
-            radius: Theme.cardRadius
-            RowLayout {
-                anchors.fill: parent
-                anchors.margins: Theme.spacingLarge
-                Text {
-                    text: qsTr("Ready sound while Pocket is open")
-                    color: Theme.textColor; font.pixelSize: Theme.bodySize
-                    Layout.fillWidth: true; wrapMode: Text.WordWrap
-                }
-                Switch {
-                    checked: Notifications.enabled
-                    onToggled: Notifications.enabled = checked
-                    Accessible.name: qsTr("Ready sound while Pocket is open")
-                }
-            }
+            label: qsTr("Ready sound while Pocket is open")
+            checked: Notifications.enabled
+            onToggled: (checked) => Notifications.enabled = checked
         }
 
-        Rectangle {
+        SettingsSwitchRow {
             Layout.fillWidth: true
-            implicitHeight: 56
-            color: Theme.surfaceColor
-            radius: Theme.cardRadius
-            RowLayout {
-                anchors.fill: parent
-                anchors.margins: Theme.spacingLarge
-                Text {
-                    text: qsTr("Show the shot plan on the home screen")
-                    color: Theme.textColor; font.pixelSize: Theme.bodySize
-                    Layout.fillWidth: true; wrapMode: Text.WordWrap
-                }
-                Switch {
-                    checked: Pocket.showShotPlan
-                    onToggled: Pocket.showShotPlan = checked
-                    Accessible.name: qsTr("Show the shot plan on the home screen")
-                }
-            }
+            label: qsTr("Show the shot plan on the home screen")
+            checked: Pocket.showShotPlan
+            onToggled: (checked) => Pocket.showShotPlan = checked
         }
 
         Item { Layout.fillHeight: true }
@@ -83,7 +54,7 @@ Rectangle {
             onClicked: Pocket.unpair()
         }
         Text {
-            text: "DecenzaPocket v" + AppVersion
+            text: qsTr("DecenzaPocket v%1").arg(AppInfo.version)
             color: Theme.textSecondaryColor
             font.pixelSize: Theme.labelSize
             Layout.alignment: Qt.AlignHCenter

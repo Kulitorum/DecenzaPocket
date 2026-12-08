@@ -59,7 +59,7 @@ public class PowerWidgetProvider extends AppWidgetProvider {
 
         // A state only Pocket can resolve opens Pocket; the rest toggle power.
         PendingIntent tap;
-        if ("signin".equals(state) || "relink".equals(state) || state.isEmpty()) {
+        if ("signin".equals(state) || "relink".equals(state) || "update".equals(state) || state.isEmpty()) {
             Intent open = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
             tap = PendingIntent.getActivity(context, 1, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         } else {

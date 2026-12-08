@@ -50,7 +50,7 @@ PocketClient::PocketClient(QObject* parent)
         m_credentials = {};
     m_state = isPaired() ? State::Connecting : State::Unpaired;
     m_poll.setInterval(kPollIntervalMs);
-    connect(&m_poll, &QTimer::timeout, this, &PocketClient::refresh);
+    connect(&m_poll, &QTimer::timeout, this, &PocketClient::poll);
 
     connect(&m_session, &DecenzaSession::ready, this, [this] {
         m_sessionWasReady = true;
@@ -61,9 +61,11 @@ PocketClient::PocketClient(QObject* parent)
     connect(&m_session, &DecenzaSession::planChanged, this, &PocketClient::readShotPlan);
     connect(&m_session, &DecenzaSession::closed, this, &PocketClient::sessionClosed);
     connect(&m_session, &DecenzaSession::operationFinished, this,
-            [](const QString& operation, bool success, const QString& message) {
-        if (!success)
-            qWarning() << "Pocket:" << operation << "failed:" << message;
+            [this](const QString& operation, bool success, const QString& message) {
+        if (success)
+            return;
+        qWarning() << "Pocket:" << operation << "failed:" << message;
+        emit powerFailed(message);
     });
 }
 
@@ -113,13 +115,20 @@ void PocketClient::forgetMachine()
 {
     m_session.close();
     m_sessionWasReady = false;
-    m_awake.reset();
-    m_phase.clear();
+    forgetObservation();
     m_warmup.invalidate();
     m_machine.clear();
     m_shotPlan.clear();
     emit machineChanged();
     emit shotPlanChanged();
+}
+
+// What the last session saw says nothing about the next: the machine may have woken or
+// warmed up meanwhile. m_warmup stays, since a wake this app saw is still timed correctly.
+void PocketClient::forgetObservation()
+{
+    m_awake.reset();
+    m_phase.clear();
 }
 
 void PocketClient::setShowShotPlan(bool show)
@@ -137,6 +146,9 @@ void PocketClient::setActive(bool active)
         m_poll.stop();
         m_session.close();
         m_sessionWasReady = false;
+        forgetObservation();
+        if (isPaired())
+            setState(State::Connecting);
         return;
     }
     if (!isPaired())
@@ -185,8 +197,17 @@ void PocketClient::refresh()
     });
 }
 
+void PocketClient::poll()
+{
+    if (m_session.isOpen())
+        m_session.checkAlive();
+    else
+        refresh();
+}
+
 void PocketClient::sessionClosed()
 {
+    forgetObservation();
     // A session that was up reconnects at once; one that never came up waits for the poll.
     const bool wasReady = std::exchange(m_sessionWasReady, false);
     if (wasReady && m_poll.isActive()) {
@@ -250,12 +271,13 @@ void PocketClient::send(const QByteArray& method, const QString& path, const QBy
         request.setHeader(QNetworkRequest::ContentTypeHeader, QByteArrayLiteral("application/json"));
 
     QNetworkReply* reply = m_nam->sendCustomRequest(request, method, body);
+    const QString pairedUrl = m_credentials.safeUrl;
     connect(reply, &QNetworkReply::finished, this, [=] {
         reply->deleteLater();
+        if (pairedUrl != m_credentials.safeUrl)
+            return;  // unpaired or re-paired meanwhile
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        // Decenza drops a request whose admission it does not hold, so no answer, or the
-        // Funnel's gateway error for it, means "admit again" before it means "unreachable".
-        if (status == 0 || status >= 500) {
+        if (isDropped(status)) {
             if (!readmitted) {
                 admit([=] { send(method, path, body, handler, true); });
             } else {
@@ -264,8 +286,20 @@ void PocketClient::send(const QByteArray& method, const QString& path, const QBy
             }
             return;
         }
+        if (status >= 500) {
+            qWarning() << "Pocket:" << path << "answered" << status;
+            setState(State::Unreachable);
+            return;
+        }
         handler(status, reply->readAll(), reply);
     });
+}
+
+bool PocketClient::isDropped(int status)
+{
+    // Decenza drops a request whose admission it does not hold: no answer, or the Funnel's
+    // gateway error for it. Decenza's own 5xx (503 at its connection cap) is an answer.
+    return status == 0 || status == 502 || status == 504;
 }
 
 void PocketClient::admit(const std::function<void()>& onAdmitted)
@@ -309,8 +343,10 @@ void PocketClient::readMachine()
     const bool connected = machine.value(QStringLiteral("de1Connected")).toBool();
     const bool awake = connected && phase != QLatin1String("Sleep") && phase != QLatin1String("Disconnected");
     machine.insert(QStringLiteral("awake"), awake);
-    m_machine = machine;
-    emit machineChanged();
+    if (machine != m_machine) {
+        m_machine = machine;
+        emit machineChanged();
+    }
 
     // Transitions count only while the DE1 is connected: a reconnect to an awake machine
     // is not a wake.
@@ -326,16 +362,16 @@ void PocketClient::readMachine()
         m_platformAlerts = false;
     }
     if (phase == QLatin1String("Ready") && m_phase != phase) {
-        if (m_warmup.isValid()) {
+        // Only a wake this app saw, ending in a Heating-to-Ready it saw, times a warm-up
+        // and earns the sound; a Ready found on reconnect happened at an unknown time.
+        const bool sawWarmup = m_warmup.isValid() && m_phase == QLatin1String("Heating");
+        if (sawWarmup)
             NativeBridge::recordWarmup(int(m_warmup.elapsed() / 1000));
-            m_warmup.invalidate();
-        }
-        if (m_phase == QLatin1String("Heating")) {
-            NativeBridge::cancelReadyAlert();
-            if (!m_platformAlerts)
-                emit readyReached();
-            m_platformAlerts = false;
-        }
+        m_warmup.invalidate();
+        NativeBridge::cancelReadyAlert();
+        if (sawWarmup && !m_platformAlerts)
+            emit readyReached();
+        m_platformAlerts = false;
     }
     m_phase = connected ? phase : QString();
     if (m_awake != previous)

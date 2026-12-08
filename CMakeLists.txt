@@ -114,11 +114,15 @@ qt_add_resources(DecenzaPocket "icons"
         resources/icons/settings.svg
 )
 
-qt_add_resources(DecenzaPocket "qml"
-    PREFIX "/qml"
-    BASE "qml"
-    FILES
-        qml/qmldir
+set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+# A QML module, so qmllint and qmlcachegen see every type: the DecenzaPocket_qmllint target
+# lints it, and the QML is compiled ahead of time instead of at each launch.
+qt_add_qml_module(DecenzaPocket
+    URI DecenzaPocket
+    VERSION 1.0
+    # Not the default <build>/DecenzaPocket: on Android Qt writes its runner script there.
+    OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/qml/DecenzaPocket
+    QML_FILES
         qml/Main.qml
         qml/Theme.qml
         qml/PocketButton.qml
@@ -126,17 +130,30 @@ qt_add_resources(DecenzaPocket "qml"
         qml/PairingPage.qml
         qml/MainPage.qml
         qml/SettingsPage.qml
+        qml/SettingsSwitchRow.qml
         qml/WebPage.qml
         qml/StatusCard.qml
         qml/ShotPlanCard.qml
         qml/PowerButton.qml
         qml/ConnectionIndicator.qml
         qml/BottomBar.qml
+    SOURCES
+        src/core/qmlsingletons.h
 )
+
+# A default desktop build also lints the QML and fails on any warning. Android and iOS skip
+# it: the QML is the same. A separate target, since the app depending on the lint is a cycle
+# through autogen.
+if(NOT ANDROID AND NOT IOS)
+    add_custom_target(qmllint_gate ALL)
+    add_dependencies(qmllint_gate DecenzaPocket_qmllint)
+endif()
 
 target_include_directories(DecenzaPocket PRIVATE
     ${CMAKE_BINARY_DIR}
     ${CMAKE_SOURCE_DIR}/src
+    # The generated QML type registrations include qmlsingletons.h by file name.
+    ${CMAKE_SOURCE_DIR}/src/core
 )
 
 target_link_libraries(DecenzaPocket PRIVATE
@@ -280,6 +297,8 @@ if(IOS)
         XCODE_ATTRIBUTE_POCKET_APP_GROUP "${IOS_APP_GROUP}"
         XCODE_ATTRIBUTE_CODE_SIGN_ENTITLEMENTS "${_widget_dir}/PowerWidgetExtension.entitlements"
         XCODE_ATTRIBUTE_SWIFT_VERSION "5.9"
+        # The app's family, which Qt's finalizer sets only on the app target.
+        XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1,2"
         XCODE_ATTRIBUTE_APPLICATION_EXTENSION_API_ONLY YES
         XCODE_ATTRIBUTE_LD_RUNPATH_SEARCH_PATHS "@executable_path/Frameworks @executable_path/../../Frameworks"
         XCODE_ATTRIBUTE_MARKETING_VERSION "${CMAKE_PROJECT_VERSION}"

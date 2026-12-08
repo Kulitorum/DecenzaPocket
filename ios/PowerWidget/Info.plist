@@ -24,6 +24,6 @@
         <string>com.apple.widgetkit-extension</string>
     </dict>
     <key>MinimumOSVersion</key>
-    <string>18.0</string>
+    <string>$(IPHONEOS_DEPLOYMENT_TARGET)</string>
 </dict>
 </plist>

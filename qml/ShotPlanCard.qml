@@ -15,7 +15,7 @@ Rectangle {
     readonly property string coffee: [plan.roaster ?? "", plan.coffee ?? ""].filter(s => s !== "").join(" ")
     readonly property string grind: [plan.grinder ?? "", plan.grind ?? ""].filter(s => s !== "").join(" · ")
 
-    function grams(value) { return value.toFixed(1) + " g" }
+    function grams(value: double): string { return qsTr("%1 g").arg(value.toFixed(1)) }
 
     Accessible.role: Accessible.StaticText
     Accessible.name: qsTr("Shot plan") + ": " + [plan.profileName ?? "", doseRow.value, tempRow.value,
@@ -58,14 +58,14 @@ Rectangle {
                     if (root.dose <= 0 && root.yieldG <= 0) return ""
                     if (root.dose <= 0) return qsTr("%1 out").arg(root.grams(root.yieldG))
                     if (root.yieldG <= 0) return qsTr("%1 in").arg(root.grams(root.dose))
-                    return root.grams(root.dose) + " → " + root.grams(root.yieldG)
-                           + "  (1:" + (root.yieldG / root.dose).toFixed(1) + ")"
+                    return qsTr("%1 → %2  (1:%3)").arg(root.grams(root.dose)).arg(root.grams(root.yieldG))
+                                                    .arg((root.yieldG / root.dose).toFixed(1))
                 }
             }
             PlanRow {
                 id: tempRow
                 label: qsTr("Temperature")
-                value: (root.plan.temperatureC ?? 0) > 0 ? root.plan.temperatureC.toFixed(1) + "°C" : ""
+                value: (root.plan.temperatureC ?? 0) > 0 ? qsTr("%1°C").arg(root.plan.temperatureC.toFixed(1)) : ""
             }
             PlanRow {
                 id: coffeeRow
@@ -82,7 +82,7 @@ Rectangle {
             Repeater {
                 model: [doseRow, tempRow, coffeeRow, grindRow]
                 delegate: Text {
-                    required property var modelData
+                    required property PlanRow modelData
                     required property int index
                     Layout.row: index
                     Layout.column: 0
@@ -96,7 +96,7 @@ Rectangle {
             Repeater {
                 model: [doseRow, tempRow, coffeeRow, grindRow]
                 delegate: Text {
-                    required property var modelData
+                    required property PlanRow modelData
                     required property int index
                     Layout.row: index
                     Layout.column: 1

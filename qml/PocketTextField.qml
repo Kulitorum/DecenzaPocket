@@ -1,5 +1,5 @@
 import QtQuick
-import QtQuick.Controls
+import QtQuick.Controls.Material
 
 // Pocket's one text field style: a visible box on the dark background.
 TextField {

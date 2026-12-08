@@ -1,9 +1,7 @@
 import QtCore
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 import QtMultimedia
-import DecenzaPocket
 
 // Pairing: scan the remote-access QR code on Decenza's Network card, or paste its link.
 Rectangle {
@@ -12,7 +10,7 @@ Rectangle {
 
     property string errorMessage: ""
 
-    function useLink(text) {
+    function useLink(text: string): void {
         if (!Pocket.pair(text))
             errorMessage = qsTr("That is not a Decenza remote link.")
     }
@@ -24,21 +22,20 @@ Rectangle {
     }
 
     property bool useFrontCamera: false
-    function cameraAt(position) {
-        const cams = mediaDevices.videoInputs
-        for (let i = 0; i < cams.length; ++i)
-            if (cams[i].position === position)
-                return cams[i]
-        return null
+    function hasCamera(position: int): bool {
+        return mediaDevices.videoInputs.some(camera => camera.position === position)
     }
-    readonly property var frontCamera: cameraAt(CameraDevice.FrontFace)
-    readonly property var backCamera: cameraAt(CameraDevice.BackFace)
+    function cameraAt(position: int): cameraDevice {
+        return mediaDevices.videoInputs.find(camera => camera.position === position)
+               ?? mediaDevices.defaultVideoInput
+    }
+    readonly property bool canFlipCamera: hasCamera(CameraDevice.FrontFace) && hasCamera(CameraDevice.BackFace)
 
     MediaDevices { id: mediaDevices }
 
     CaptureSession {
         camera: Camera {
-            cameraDevice: (root.useFrontCamera ? root.frontCamera : root.backCamera) ?? mediaDevices.defaultVideoInput
+            cameraDevice: root.cameraAt(root.useFrontCamera ? CameraDevice.FrontFace : CameraDevice.BackFace)
             active: cameraPermission.status === Qt.PermissionStatus.Granted && root.visible
         }
         videoOutput: preview
@@ -86,7 +83,7 @@ Rectangle {
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
                 anchors.margins: Theme.spacingMedium
-                visible: preview.visible && root.frontCamera !== null && root.backCamera !== null
+                visible: preview.visible && root.canFlipCamera
                 text: root.useFrontCamera ? qsTr("Back camera") : qsTr("Front camera")
                 onClicked: root.useFrontCamera = !root.useFrontCamera
             }
@@ -119,13 +116,13 @@ Rectangle {
                 Layout.fillWidth: true
                 placeholderText: qsTr("Or paste the remote link")
                 inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoAutoUppercase
-                        onAccepted: root.useLink(text)
+                onAccepted: root.useLink(text)
             }
             PocketButton {
                 text: qsTr("Use link")
                 enabled: linkField.text.length > 0
                 onClicked: {
-                    Qt.inputMethod.commit()
+                    Keyboard.commit()
                     root.useLink(linkField.text)
                 }
             }

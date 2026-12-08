@@ -56,9 +56,15 @@ enum PocketStore {
     }
 
     // "awake", "asleep", "unreachable", "signin", "relink", "update"; empty when unpaired.
+    // Setting a state drops the stored status: it no longer describes the machine.
+    // publishWidgetState(_:status:) sets both from one status read.
     static var widgetState: String {
         get { defaults?.string(forKey: "widgetState") ?? "" }
-        set { defaults?.set(newValue, forKey: "widgetState") }
+        set {
+            defaults?.set(newValue, forKey: "widgetState")
+            defaults?.removeObject(forKey: "widgetStatus")
+            defaults?.removeObject(forKey: "widgetStatusHeating")
+        }
     }
 
     // Sleep-to-Ready times Pocket has seen, the last ten: the estimate when Decenza sends none.
@@ -80,15 +86,15 @@ enum PocketStore {
         set { defaults?.set(newValue, forKey: "updateAdmission") }
     }
 
-    // The machine's status from the widget's last /api/power/status, and whether it was awake.
-    static var widgetStatus: String? {
-        get { defaults?.string(forKey: "widgetStatus") }
-        set { defaults?.set(newValue, forKey: "widgetStatus") }
+    static func publishWidgetState(_ state: String, status: String, heating: Bool) {
+        widgetState = state
+        defaults?.set(status, forKey: "widgetStatus")
+        defaults?.set(heating, forKey: "widgetStatusHeating")
     }
-    static var widgetStatusAwake: Bool {
-        get { defaults?.bool(forKey: "widgetStatusAwake") ?? false }
-        set { defaults?.set(newValue, forKey: "widgetStatusAwake") }
-    }
+
+    // The status text from the read behind the current state, and whether it was heating.
+    static var widgetStatus: String? { defaults?.string(forKey: "widgetStatus") }
+    static var widgetStatusHeating: Bool { defaults?.bool(forKey: "widgetStatusHeating") ?? false }
 
     // When a wake from Pocket should be warm, from the average warm-up time.
     static var readyAt: Date? {

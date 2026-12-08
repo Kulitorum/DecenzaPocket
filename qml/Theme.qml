@@ -32,12 +32,19 @@ QtObject {
     // Radius
     property int cardRadius: 16
 
-    function _color(name, fallback) {
+    // Control sizes
+    property int buttonHeight: 48
+    property int powerButtonHeight: 64
+    property int barHeight: 56
+    property int iconSize: 24
+    property int statusDotSize: 12
+
+    function _color(name: string, fallback: color): color {
         const synced = DecenzaTheme.colors[name]
         return synced ? synced : fallback
     }
 
-    function _font(name, fallback) {
+    function _font(name: string, fallback: int): int {
         const synced = DecenzaTheme.fonts[name]
         return synced > 0 ? synced : fallback
     }

@@ -1,7 +1,5 @@
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
-import DecenzaPocket
 
 Rectangle {
     id: root
@@ -10,8 +8,17 @@ Rectangle {
     signal openSettings()
     signal openWeb()
 
-    readonly property bool reachable: Pocket.state === PocketClient.Connected
-    readonly property bool machineConnected: reachable && Pocket.machine.de1Connected === true
+    // Read once: each read of Pocket.machine converts the whole map.
+    readonly property var machine: Pocket.machine
+    readonly property bool reachable: Pocket.state === Pocket.Connected
+    readonly property bool machineConnected: reachable && machine.de1Connected === true
+    property string powerError: ""
+
+    Connections {
+        target: Pocket
+        function onPowerFailed(message: string) { root.powerError = message }
+        function onMachineChanged() { root.powerError = "" }
+    }
 
     ColumnLayout {
         anchors { left: parent.left; right: parent.right; top: parent.top; bottom: bottomBar.top }
@@ -29,14 +36,10 @@ Rectangle {
 
         StatusCard {
             Layout.fillWidth: true
-            Layout.preferredHeight: 200
             connected: root.machineConnected
-            machineState: Pocket.machine.stateString ?? ""
-            machinePhase: Pocket.machine.phase ?? ""
-            temperature: Pocket.machine.temperature ?? 0
-            waterLevelMl: Pocket.machine.waterLevelMl ?? 0
-            isHeating: Pocket.machine.isHeating === true
-            isReady: Pocket.machine.isReady === true
+            phase: root.machine.phase ?? ""
+            temperature: root.machine.temperature ?? 0
+            waterLevelMl: root.machine.waterLevelMl ?? 0
         }
 
         ShotPlanCard {
@@ -61,13 +64,13 @@ Rectangle {
                 font.pixelSize: Theme.bodySize
                 text: {
                     switch (Pocket.state) {
-                    case PocketClient.SignInRequired:
+                    case Pocket.SignInRequired:
                         return qsTr("Enter the code from your authenticator app.")
-                    case PocketClient.Unreachable:
+                    case Pocket.Unreachable:
                         return qsTr("Decenza is not reachable. Check that the tablet is on and Remote Web Access is on.")
-                    case PocketClient.LinkRejected:
+                    case Pocket.LinkRejected:
                         return qsTr("Decenza no longer accepts this link. Scan the new code on Decenza's Network card.")
-                    case PocketClient.Outdated:
+                    case Pocket.Outdated:
                         return qsTr("This Decenza is too old for Pocket. Update Decenza on the tablet, then tap Try again.")
                     default:
                         return ""
@@ -76,7 +79,7 @@ Rectangle {
             }
             PocketTextField {
                 id: codeField
-                visible: Pocket.state === PocketClient.SignInRequired
+                visible: Pocket.state === Pocket.SignInRequired
                 Layout.fillWidth: true
                 placeholderText: qsTr("6-digit code")
                 inputMethodHints: Qt.ImhDigitsOnly
@@ -97,18 +100,18 @@ Rectangle {
                 enabled: codeField.text.length === 6
                 Layout.fillWidth: true
                 onClicked: {
-                    Qt.inputMethod.commit()
+                    Keyboard.commit()
                     Pocket.signIn(codeField.text)
                 }
             }
             PocketButton {
-                visible: Pocket.state === PocketClient.Unreachable || Pocket.state === PocketClient.Outdated
+                visible: Pocket.state === Pocket.Unreachable || Pocket.state === Pocket.Outdated
                 text: qsTr("Try again")
                 Layout.fillWidth: true
                 onClicked: Pocket.refresh()
             }
             PocketButton {
-                visible: Pocket.state === PocketClient.LinkRejected
+                visible: Pocket.state === Pocket.LinkRejected
                 text: qsTr("Scan new code")
                 Layout.fillWidth: true
                 onClicked: Pocket.unpair()
@@ -116,40 +119,40 @@ Rectangle {
             Item { Layout.fillHeight: true }
         }
 
-        Button {
-            id: webButton
+        PocketButton {
             Layout.fillWidth: true
-            Layout.preferredHeight: 48
+            outlined: true
             enabled: root.reachable
             text: qsTr("Web Interface")
-            Accessible.name: text
             onClicked: root.openWeb()
-            background: Rectangle {
-                color: Theme.surfaceColor
-                radius: Theme.cardRadius / 2
-                border.color: webButton.enabled ? Theme.primaryColor : Theme.borderColor
-                border.width: 1
-            }
-            contentItem: Text {
-                text: webButton.text
-                color: webButton.enabled ? Theme.primaryColor : Theme.textSecondaryColor
-                font.pixelSize: Theme.bodySize
-                font.bold: true
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
-            }
+        }
+
+        Text {
+            visible: root.powerError !== ""
+            text: root.powerError
+            color: Theme.errorColor
+            font.pixelSize: Theme.bodySize
+            wrapMode: Text.WordWrap
+            horizontalAlignment: Text.AlignHCenter
+            Layout.fillWidth: true
         }
 
         PowerButton {
+            id: powerButton
             Layout.fillWidth: true
-            Layout.preferredHeight: 64
-            isAwake: Pocket.machine.awake === true
-            connected: root.machineConnected
-            onToggled: Pocket.setPower(!isAwake)
+            Layout.preferredHeight: Theme.powerButtonHeight
+            isAwake: root.machine.awake === true
+            available: root.machineConnected
+            connecting: Pocket.state === Pocket.Connecting
+            onToggled: {
+                root.powerError = ""
+                Pocket.setPower(!powerButton.isAwake)
+            }
         }
 
         ConnectionIndicator {
             connected: root.reachable
+            connecting: Pocket.state === Pocket.Connecting
             Layout.alignment: Qt.AlignHCenter
         }
     }
@@ -158,6 +161,7 @@ Rectangle {
         id: bottomBar
         title: "Decenza Pocket"
         iconSource: "qrc:/resources/icons/settings.svg"
+        iconName: qsTr("Settings")
         onClicked: root.openSettings()
     }
 }

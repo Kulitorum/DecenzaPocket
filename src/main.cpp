@@ -1,7 +1,5 @@
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
-#include <QQmlContext>
-#include <QQuickStyle>
 #include <QQuickWindow>
 #include <QSslSocket>
 #include <QKeyEvent>
@@ -11,15 +9,9 @@
 #include <QDebug>
 
 #include <QtWebView/QtWebView>
-#include <QtQml/qqml.h>
 
 #include "core/nativebridge.h"
-#include "core/notificationmanager.h"
-#include "core/webviewsizing.h"
-#include "network/pocketclient.h"
-#include "network/themesync.h"
-#include "pairing/qrscanner.h"
-#include "version.h"
+#include "core/qmlsingletons.h"
 
 int main(int argc, char *argv[])
 {
@@ -64,8 +56,6 @@ int main(int argc, char *argv[])
              << "build:" << QSslSocket::sslLibraryBuildVersionString()
              << "runtime:" << QSslSocket::sslLibraryVersionString();
 
-    QQuickStyle::setStyle("Material");
-
     PocketClient pocket;
     NotificationManager notifications;
     QObject::connect(&pocket, &PocketClient::readyReached,
@@ -79,19 +69,14 @@ int main(int argc, char *argv[])
         pocket.setActive(state == Qt::ApplicationActive);
     });
 
-    qmlRegisterType<QrScanner>("DecenzaPocket", 1, 0, "QrScanner");
-    qmlRegisterUncreatableType<PocketClient>("DecenzaPocket", 1, 0, "PocketClient",
-                                             QStringLiteral("Use the Pocket context property"));
     WebViewSizing webViewSizing;
     ThemeSync themeSync(pocket.webSession());
+    PocketForeign::s_instance = &pocket;
+    NotificationsForeign::s_instance = &notifications;
+    WebViewSizingForeign::s_instance = &webViewSizing;
+    DecenzaThemeForeign::s_instance = &themeSync;
     QQmlApplicationEngine engine;
-    engine.rootContext()->setContextProperty("Pocket", &pocket);
-    engine.rootContext()->setContextProperty("Notifications", &notifications);
-    engine.rootContext()->setContextProperty("WebViewSizing", &webViewSizing);
-    engine.rootContext()->setContextProperty("DecenzaTheme", &themeSync);
-    engine.rootContext()->setContextProperty("AppVersion", QStringLiteral(VERSION_STRING));
-    engine.addImportPath(QStringLiteral("qrc:/qml"));
-    engine.load(QUrl(QStringLiteral("qrc:/qml/Main.qml")));
+    engine.loadFromModule("DecenzaPocket", "Main");
 
     if (engine.rootObjects().isEmpty())
         return -1;

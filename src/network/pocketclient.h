@@ -66,7 +66,7 @@ public:
     // The Cookie header for a request to Decenza: the admission, and the session when held.
     QByteArray cookieHeader() const;
 
-    // In the foreground the session is kept open, and retried every 12 s while it cannot be.
+    // In the foreground the session is kept open, checked every 12 s, and retried while it cannot be.
     void setActive(bool active);
 
 signals:
@@ -75,6 +75,8 @@ signals:
     void sessionChanged();
     void signInErrorChanged();
     void readyReached();
+    // A wake or sleep Decenza refused or never answered, worded for the user.
+    void powerFailed(const QString& message);
     void machineChanged();
     void shotPlanChanged();
     void showShotPlanChanged();
@@ -88,7 +90,10 @@ private:
     void readMachine();
     void readShotPlan();
     void sessionClosed();
+    void poll();
     void forgetMachine();
+    void forgetObservation();
+    static bool isDropped(int status);
     void setState(State state);
     void publishWidgetState();
 
