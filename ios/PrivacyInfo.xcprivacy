@@ -10,13 +10,14 @@
     <array/>
     <key>NSPrivacyAccessedAPITypes</key>
     <array>
-        <!-- QSettings uses NSUserDefaults on iOS -->
+        <!-- QSettings uses NSUserDefaults; the widget's state is in the App Group's -->
         <dict>
             <key>NSPrivacyAccessedAPIType</key>
             <string>NSPrivacyAccessedAPICategoryUserDefaults</string>
             <key>NSPrivacyAccessedAPITypeReasons</key>
             <array>
                 <string>CA92.1</string>
+                <string>1C8F.1</string>
             </array>
         </dict>
         <!-- QFileInfo internally uses stat() for file metadata -->

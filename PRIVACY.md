@@ -1,6 +1,6 @@
 # Privacy Policy for Decenza Pocket
 
-**Last updated: July 8, 2026**
+**Last updated: December 8, 2026**
 
 ## Overview
 
@@ -11,44 +11,33 @@ the app contains no advertising or third-party analytics or tracking.**
 
 ## What the app communicates with
 
-To do its job, Decenza Pocket communicates only with:
-
-- **Your Decenza tablet**, relayed through the Decenza connection server
-  (`wss://ws.decenza.coffee`). This relay passes power on/off commands, machine
-  status (temperature, water level, heating state), and — when you open Remote
-  Control — screen images and your touch input between your phone and the tablet.
-- **Your local network**, to discover your Decenza tablet for pairing. No data
-  leaves your network during discovery.
-- **Firebase Cloud Messaging** (a Google service), used only to deliver push
-  notifications — the "machine ready" alert and home-screen widget state updates.
+Decenza Pocket communicates only with **your Decenza tablet**, through the tablet's
+Remote Web Access link. That connection runs over Tailscale Funnel and is encrypted
+end to end between your phone and your tablet. It carries power on/off commands,
+machine status (temperature, water level, heating state) and the Decenza web
+interface. There is no Decenza server in between.
 
 ## Permissions
 
-- **Local Network** — to find your Decenza tablet on your Wi‑Fi for pairing.
-- **Internet** — to reach the relay server and receive push notifications.
-- **Notifications** — to alert you when your machine is ready.
+- **Camera** — to scan the pairing QR code on your tablet. Frames are decoded on the
+  phone and never stored or sent anywhere.
+- **Internet** — to reach your tablet.
+- **Notifications** — to tell you when your machine is ready.
 
-The app does **not** use Bluetooth, location, the camera, the microphone, your
-contacts, or any advertising identifier.
+The app does **not** use Bluetooth, location, the microphone, your contacts, or any
+advertising identifier.
 
 ## Data storage
 
-- **On your device:** your paired-device identifier, its pairing token, and a
-  cached copy of your tablet's theme are stored locally so the app can reconnect.
-  If your Decenza tablet has web security enabled, you enter a one-time
-  authenticator code during pairing; that code is used only to authenticate and is
-  not stored by us.
-- **On the connection server:** to keep your home-screen widget in sync, the server
-  caches your machine's current on/off (awake) state. No shot data, no account, and
-  no personal content is stored.
+Only on your device: your tablet's Remote Web Access link and the sign-in cookies
+it issues, kept in the iOS Keychain or Android app-private storage so the app and its
+home-screen widget can reconnect. If your tablet requires an authenticator code, the
+code is used only to sign in and is not stored.
 
 ## Third-party services
 
-- **Amazon Web Services (AWS)** hosts the Decenza connection relay described above.
-- **Google Firebase Cloud Messaging** delivers push notifications. A device push
-  token is registered to route notifications to your device. See Google's privacy
-  policy at https://firebase.google.com/support/privacy and
-  https://policies.google.com/privacy.
+- **Tailscale** carries the encrypted connection to your tablet through its Funnel
+  service. See https://tailscale.com/privacy-policy.
 
 ## Children's privacy
 

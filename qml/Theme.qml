@@ -2,7 +2,7 @@ pragma Singleton
 import QtQuick
 
 QtObject {
-    // Colors - from cached theme or Decenza defaults
+    // Decenza's active theme, with its default palette until the first status arrives
     property color backgroundColor: _color("backgroundColor", "#1a1a2e")
     property color surfaceColor: _color("surfaceColor", "#303048")
     property color primaryColor: _color("primaryColor", "#4e85f4")
@@ -32,13 +32,20 @@ QtObject {
     // Radius
     property int cardRadius: 16
 
-    function _color(name, fallback) {
-        var cached = Settings.themeColors[name]
-        return cached ? cached : fallback
+    // Control sizes
+    property int buttonHeight: 48
+    property int powerButtonHeight: 64
+    property int barHeight: 56
+    property int iconSize: 24
+    property int statusDotSize: 12
+
+    function _color(name: string, fallback: color): color {
+        const synced = DecenzaTheme.colors[name]
+        return synced ? synced : fallback
     }
 
-    function _font(name, fallback) {
-        var cached = Settings.themeFonts[name]
-        return cached > 0 ? cached : fallback
+    function _font(name: string, fallback: int): int {
+        const synced = DecenzaTheme.fonts[name]
+        return synced > 0 ? synced : fallback
     }
 }

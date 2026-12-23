@@ -4,7 +4,7 @@
 <dict>
 	<key>com.apple.security.application-groups</key>
 	<array>
-		<string>group.io.github.kulitorum.decenzapocket</string>
+		<string>$(POCKET_APP_GROUP)</string>
 	</array>
 </dict>
 </plist>

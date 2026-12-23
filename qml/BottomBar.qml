@@ -7,6 +7,7 @@ Rectangle {
     property string title: ""
     property bool showBackButton: false
     property string iconSource: ""
+    property string iconName: ""  // what the right icon does, for screen readers
 
     signal clicked()
     signal backClicked()
@@ -14,10 +15,9 @@ Rectangle {
     anchors.left: parent.left
     anchors.right: parent.right
     anchors.bottom: parent.bottom
-    height: 56
+    height: Theme.barHeight
     color: Theme.primaryColor
 
-    // Top border
     Rectangle {
         anchors.top: parent.top
         anchors.left: parent.left
@@ -28,56 +28,61 @@ Rectangle {
 
     RowLayout {
         anchors.fill: parent
-        anchors.leftMargin: 12
-        anchors.rightMargin: 16
+        anchors.leftMargin: Theme.spacingSmall
+        anchors.rightMargin: Theme.spacingMedium
         spacing: Theme.spacingMedium
 
-        // Back button
         Item {
             visible: root.showBackButton
-            Layout.preferredWidth: 48
-            Layout.preferredHeight: 48
+            Layout.preferredWidth: Theme.buttonHeight
+            Layout.preferredHeight: Theme.buttonHeight
 
             Image {
                 anchors.centerIn: parent
                 source: "qrc:/resources/icons/back.svg"
-                width: 24; height: 24
-                sourceSize: Qt.size(24, 24)
+                width: Theme.iconSize; height: Theme.iconSize
+                sourceSize: Qt.size(Theme.iconSize, Theme.iconSize)
             }
 
             MouseArea {
                 anchors.fill: parent
                 onClicked: root.backClicked()
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Back")
+                Accessible.focusable: true
+                Accessible.onPressAction: root.backClicked()
             }
         }
 
-        // Title
         Text {
             visible: root.title !== ""
             text: root.title
-            color: "#ffffff"
-            font.pixelSize: 18
+            color: Theme.primaryContrastColor
+            font.pixelSize: Theme.subtitleSize
             font.bold: true
         }
 
         Item { Layout.fillWidth: true }
 
-        // Right icon (e.g. settings cog)
         Item {
             visible: root.iconSource !== ""
-            Layout.preferredWidth: 48
-            Layout.preferredHeight: 48
+            Layout.preferredWidth: Theme.buttonHeight
+            Layout.preferredHeight: Theme.buttonHeight
 
             Image {
                 anchors.centerIn: parent
                 source: root.iconSource
-                width: 24; height: 24
-                sourceSize: Qt.size(24, 24)
+                width: Theme.iconSize; height: Theme.iconSize
+                sourceSize: Qt.size(Theme.iconSize, Theme.iconSize)
             }
 
             MouseArea {
                 anchors.fill: parent
                 onClicked: root.clicked()
+                Accessible.role: Accessible.Button
+                Accessible.name: root.iconName
+                Accessible.focusable: true
+                Accessible.onPressAction: root.clicked()
             }
         }
     }

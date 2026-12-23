@@ -1,8 +1,10 @@
 #pragma once
 
 #include <QObject>
+#include <QSettings>
 #include <QSoundEffect>
 
+// The ready sound played while Pocket is open. The setting is Pocket's only one.
 class NotificationManager : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool enabled READ isEnabled WRITE setEnabled NOTIFY enabledChanged)
@@ -10,7 +12,7 @@ class NotificationManager : public QObject {
 public:
     explicit NotificationManager(QObject* parent = nullptr);
 
-    bool isEnabled() const { return m_enabled; }
+    bool isEnabled() const;
     void setEnabled(bool enabled);
 
     Q_INVOKABLE void playReadySound();
@@ -19,6 +21,6 @@ signals:
     void enabledChanged();
 
 private:
+    QSettings m_settings;
     QSoundEffect m_sound;
-    bool m_enabled = true;
 };

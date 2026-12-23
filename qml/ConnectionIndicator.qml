@@ -2,23 +2,21 @@ import QtQuick
 import QtQuick.Layouts
 
 RowLayout {
-    property string mode: "disconnected" // "local", "remote", "disconnected"
+    id: root
+    property bool connected: false
+    property bool connecting: false
 
     spacing: Theme.spacingSmall
 
     Rectangle {
-        width: 8; height: 8; radius: 4
-        color: {
-            if (mode === "remote") return Theme.successColor
-            return Theme.textSecondaryColor
-        }
+        implicitWidth: Theme.statusDotSize * 2 / 3
+        implicitHeight: implicitWidth
+        radius: implicitWidth / 2
+        color: root.connected ? Theme.successColor : Theme.textSecondaryColor
     }
 
     Text {
-        text: {
-            if (mode === "remote") return "Connected"
-            return "Connecting"
-        }
+        text: root.connected ? qsTr("Connected") : root.connecting ? qsTr("Connecting") : qsTr("Not connected")
         color: Theme.textSecondaryColor
         font.pixelSize: Theme.labelSize
     }

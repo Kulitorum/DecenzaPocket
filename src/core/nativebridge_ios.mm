@@ -1,73 +1,76 @@
+// iOS: the store, widget state and ready estimate are Swift (ios/Shared, ios/PocketBridge.swift),
+// shared with the widget. This file only crosses from C++ into PocketBridge.
 #include "nativebridge.h"
+
+#include <QJsonDocument>
+#include <QJsonObject>
+
 #import <Foundation/Foundation.h>
-#include <QDebug>
+
+@interface PocketBridge : NSObject
++ (nullable NSString*)credentialsJSON;
++ (void)saveCredentialsJSON:(NSString*)json;
++ (void)publishWidgetState:(NSString*)state;
++ (void)scheduleReadyEstimate:(NSInteger)averageWarmupSec;
++ (void)cancelReadyEstimate;
++ (void)recordWarmup:(NSInteger)seconds;
++ (void)requestNotificationPermission;
+@end
 
 namespace NativeBridge {
+namespace {
 
-void syncPairingData(const QString& deviceId, const QString& pairingToken)
+// Looked up by name: the class is Swift, so there is no Objective-C symbol to link against.
+Class bridge()
 {
-    @autoreleasepool {
-        NSString* suiteName = @"group.io.github.kulitorum.decenzapocket";
-        NSUserDefaults* defaults = [[NSUserDefaults alloc] initWithSuiteName:suiteName];
-        if (defaults) {
-            [defaults setObject:deviceId.toNSString() forKey:@"device_id"];
-            [defaults setObject:pairingToken.toNSString() forKey:@"pairingToken"];
-            [defaults synchronize];
-            qDebug() << "NativeBridge: synced pairing to App Group UserDefaults";
-        }
-    }
+    return NSClassFromString(@"PocketBridge");
 }
 
-void registerFcmToken(const QString& deviceId, const QString& pairingToken)
+}  // namespace
+
+PocketCredentials loadCredentials()
 {
-    @autoreleasepool {
-        NSString* wsUrl = @"wss://ws.decenza.coffee";
-        NSString* devId = deviceId.toNSString();
-        NSString* pairToken = pairingToken.toNSString();
+    const QJsonObject json = QJsonDocument::fromJson(
+        QString::fromNSString([bridge() credentialsJSON] ?: @"{}").toUtf8()).object();
+    return {json.value(QStringLiteral("safeUrl")).toString(), json.value(QStringLiteral("admission")).toString(),
+            json.value(QStringLiteral("session")).toString()};
+}
 
-        // Get FCM token - for now, use APNs device token directly
-        // Firebase SDK integration requires CocoaPods/SPM in the CI build
-        // This will be wired up when GoogleService-Info.plist is available
+void saveCredentials(const PocketCredentials& credentials)
+{
+    const QJsonObject json{{QStringLiteral("safeUrl"), credentials.safeUrl},
+                           {QStringLiteral("admission"), credentials.admission},
+                           {QStringLiteral("session"), credentials.session}};
+    [bridge() saveCredentialsJSON:QString::fromUtf8(QJsonDocument(json).toJson(QJsonDocument::Compact)).toNSString()];
+    if (credentials.safeUrl.isEmpty())
+        publishWidgetState(QString());
+}
 
-        // For initial implementation: register using the relay WebSocket
-        NSURL* url = [NSURL URLWithString:wsUrl];
-        NSURLSession* session = [NSURLSession sessionWithConfiguration:[NSURLSessionConfiguration defaultSessionConfiguration]];
-        NSURLSessionWebSocketTask* task = [session webSocketTaskWithURL:url];
-        [task resume];
+void publishWidgetState(const QString& state)
+{
+    [bridge() publishWidgetState:state.toNSString()];
+}
 
-        // Register as controller
-        NSDictionary* registerMsg = @{
-            @"action": @"register",
-            @"device_id": devId,
-            @"role": @"controller",
-            @"pairing_token": pairToken
-        };
-        NSData* registerData = [NSJSONSerialization dataWithJSONObject:registerMsg options:0 error:nil];
-        NSString* registerStr = [[NSString alloc] initWithData:registerData encoding:NSUTF8StringEncoding];
+// An estimate, not an alert on Ready: the app still plays its sound when it sees Ready.
+bool startReadyAlert(std::optional<int> averageWarmupSec)
+{
+    [bridge() scheduleReadyEstimate:averageWarmupSec.value_or(0)];
+    return false;
+}
 
-        [task sendMessage:[[NSURLSessionWebSocketMessage alloc] initWithString:registerStr]
-            completionHandler:^(NSError* err) {
-            if (err) {
-                qDebug() << "NativeBridge: FCM register WebSocket send error";
-                [task cancel];
-                return;
-            }
+void cancelReadyAlert()
+{
+    [bridge() cancelReadyEstimate];
+}
 
-            [task receiveMessageWithCompletionHandler:^(NSURLSessionWebSocketMessage* msg, NSError* recvErr) {
-                if (recvErr) {
-                    qDebug() << "NativeBridge: FCM register WebSocket receive error";
-                    [task cancel];
-                    return;
-                }
+void recordWarmup(int seconds)
+{
+    [bridge() recordWarmup:seconds];
+}
 
-                // TODO: Once Firebase SDK is integrated, get FCM token here
-                // For now, skip the actual token registration
-                // The widget can still function with manual state sync
-                qDebug() << "NativeBridge: iOS FCM token registration pending Firebase SDK integration";
-                [task cancelWithCloseCode:NSURLSessionWebSocketCloseCodeNormalClosure reason:nil];
-            }];
-        }];
-    }
+void requestNotificationPermission()
+{
+    [bridge() requestNotificationPermission];
 }
 
 }
