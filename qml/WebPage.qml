@@ -10,6 +10,13 @@ Rectangle {
 
     property bool admitted: false
 
+    function admit() {
+        if (admitted)
+            return
+        admitted = true
+        web.url = Pocket.safeUrl
+    }
+
     WebView {
         id: web
         anchors { left: parent.left; right: parent.right; top: parent.top; bottom: bottomBar.top }
@@ -24,10 +31,18 @@ Rectangle {
         }
         // The web view keeps its own admission: on a load Decenza drops, the safe URL
         // admits it once. Opening the safe URL every time would add an admission each time.
+        // The Funnel can answer for a dropped load with its own error page, which counts as
+        // loaded; unlike Decenza's pages it has no script.
         onLoadingChanged: (request) => {
-            if (request.status === WebView.LoadFailedStatus && !root.admitted) {
-                root.admitted = true
-                web.url = Pocket.safeUrl
+            if (root.admitted)
+                return
+            if (request.status === WebView.LoadFailedStatus) {
+                root.admit()
+            } else if (request.status === WebView.LoadSucceededStatus) {
+                web.runJavaScript("document.scripts.length", (count) => {
+                    if (Number(count) === 0)
+                        root.admit()
+                })
             }
         }
     }

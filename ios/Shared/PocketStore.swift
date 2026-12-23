@@ -55,6 +55,16 @@ enum PocketStore {
         }
     }
 
+    // Stores a request's result only while the link and the value it was sent with are still
+    // the stored ones: Pocket may have unpaired, re-paired or signed in meanwhile.
+    static func replace(_ field: WritableKeyPath<PocketCredentials, String>,
+                        of sent: PocketCredentials, with value: String) {
+        guard var current = credentials, current.safeUrl == sent.safeUrl,
+              current[keyPath: field] == sent[keyPath: field] else { return }
+        current[keyPath: field] = value
+        credentials = current
+    }
+
     // "awake", "asleep", "unreachable", "signin", "relink", "update"; empty when unpaired.
     // Setting a state drops the stored status: it no longer describes the machine.
     // publishWidgetState(_:status:) sets both from one status read.
@@ -64,7 +74,24 @@ enum PocketStore {
             defaults?.set(newValue, forKey: "widgetState")
             defaults?.removeObject(forKey: "widgetStatus")
             defaults?.removeObject(forKey: "widgetStatusHeating")
+            if newValue == "awake" || newValue == "asleep" {
+                defaults?.set(newValue == "awake", forKey: "knownAwake")
+            } else if newValue.isEmpty {
+                defaults?.removeObject(forKey: "knownAwake")
+            }
         }
+    }
+
+    // The last confirmed power state outlives a failed request, so the tap after "Offline"
+    // repeats the command that failed instead of always waking.
+    static var nextTapWakes: Bool { !(defaults?.bool(forKey: "knownAwake") ?? false) }
+
+    // When the widget last woke the machine; nil once a status shows it awake. The DE1 can
+    // still report Sleep for a while after a wake (WarmupWorker allows the same on Android).
+    static let wakeGrace: TimeInterval = 60
+    static var wokeAt: Date? {
+        get { defaults?.object(forKey: "wokeAt") as? Date }
+        set { defaults?.set(newValue, forKey: "wokeAt") }
     }
 
     // Sleep-to-Ready times Pocket has seen, the last ten: the estimate when Decenza sends none.

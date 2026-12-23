@@ -95,6 +95,25 @@ final class PocketApi {
         return prefs(context).getString(key, "");
     }
 
+    static void saveCredentials(Context context, String safeUrl, String admission, String session) {
+        synchronized (PocketApi.class) {
+            prefs(context).edit()
+                    .putString("safe_url", safeUrl)
+                    .putString("admission", admission)
+                    .putString("session", session)
+                    .apply();
+        }
+    }
+
+    // Stores a request's result only while the link and the value it was sent with are still
+    // the stored ones: Pocket may have unpaired, re-paired or signed in meanwhile.
+    private static void replace(Context context, String safeUrl, String key, String sent, String value) {
+        synchronized (PocketApi.class) {
+            if (safeUrl.equals(load(context, "safe_url")) && sent.equals(load(context, key)))
+                prefs(context).edit().putString(key, value).apply();
+        }
+    }
+
     static Result status(Context context) {
         return request(context, "GET", "/api/power/status");
     }
@@ -104,30 +123,38 @@ final class PocketApi {
     }
 
     private static Result request(Context context, String method, String path) {
-        String safeUrl = load(context, "safe_url");
+        String safeUrl;
+        String admission;
+        String session;
+        synchronized (PocketApi.class) {
+            safeUrl = load(context, "safe_url");
+            admission = load(context, "admission");
+            session = load(context, "session");
+        }
         if (safeUrl.isEmpty())
             return new Result(Outcome.UNPAIRED, null);
         String origin = safeUrl.substring(0, safeUrl.indexOf("/web/"));
 
-        String admission = load(context, "admission");
         Response response = null;
         if (!admission.isEmpty())
-            response = send(context, method, origin + path);
+            response = send(method, origin + path, admission, session);
         if (dropped(response)) {
             if (!admission.isEmpty() && admission.equals(load(context, UPDATE_ADMISSION)))
                 return new Result(Outcome.UPDATE, null);
-            Result refused = admit(context, safeUrl);
-            if (refused != null)
-                return refused;
-            response = send(context, method, origin + path);
+            Admission admitted = admit(safeUrl);
+            if (admitted.refused != null)
+                return new Result(admitted.refused, null);
+            replace(context, safeUrl, "admission", admission, admitted.cookie);
+            admission = admitted.cookie;
+            response = send(method, origin + path, admission, session);
             if (dropped(response)) {
-                prefs(context).edit().putString(UPDATE_ADMISSION, load(context, "admission")).apply();
+                prefs(context).edit().putString(UPDATE_ADMISSION, admission).apply();
                 return new Result(Outcome.UPDATE, null);
             }
         }
         prefs(context).edit().remove(UPDATE_ADMISSION).apply();
         if (response.code == 401) {
-            prefs(context).edit().putString("session", "").apply();
+            replace(context, safeUrl, "session", session, "");
             return new Result(Outcome.SIGN_IN, null);
         }
         if (response.code / 100 != 2)
@@ -144,8 +171,14 @@ final class PocketApi {
         return response == null || response.code == 0 || response.code == 502 || response.code == 504;
     }
 
-    // Null when admitted; otherwise why not.
-    private static Result admit(Context context, String safeUrl) {
+    // The admission cookie, or why there is none.
+    private static final class Admission {
+        final String cookie;
+        final Outcome refused;
+        Admission(String cookie, Outcome refused) { this.cookie = cookie; this.refused = refused; }
+    }
+
+    private static Admission admit(String safeUrl) {
         HttpURLConnection conn = null;
         try {
             conn = (HttpURLConnection) new URL(safeUrl).openConnection();
@@ -154,14 +187,11 @@ final class PocketApi {
             conn.setReadTimeout(TIMEOUT_MS);
             int code = conn.getResponseCode();
             if (code == 404)
-                return new Result(Outcome.RELINK, null);
+                return new Admission("", Outcome.RELINK);
             String admission = code == 303 ? cookie(conn, ADMISSION_COOKIE) : "";
-            if (admission.isEmpty())
-                return new Result(Outcome.UNREACHABLE, null);
-            prefs(context).edit().putString("admission", admission).apply();
-            return null;
+            return new Admission(admission, admission.isEmpty() ? Outcome.UNREACHABLE : null);
         } catch (Exception e) {
-            return new Result(Outcome.UNREACHABLE, null);
+            return new Admission("", Outcome.UNREACHABLE);
         } finally {
             if (conn != null)
                 conn.disconnect();
@@ -174,7 +204,7 @@ final class PocketApi {
         Response(int code, String body) { this.code = code; this.body = body; }
     }
 
-    private static Response send(Context context, String method, String url) {
+    private static Response send(String method, String url, String admission, String session) {
         HttpURLConnection conn = null;
         try {
             conn = (HttpURLConnection) new URL(url).openConnection();
@@ -182,8 +212,7 @@ final class PocketApi {
             conn.setConnectTimeout(TIMEOUT_MS);
             conn.setReadTimeout(TIMEOUT_MS);
             conn.setRequestMethod(method);
-            String cookies = ADMISSION_COOKIE + "=" + load(context, "admission");
-            String session = load(context, "session");
+            String cookies = ADMISSION_COOKIE + "=" + admission;
             if (!session.isEmpty())
                 cookies += "; " + SESSION_COOKIE + "=" + session;
             conn.setRequestProperty("Cookie", cookies);

@@ -26,6 +26,8 @@
         android:name="io.github.kulitorum.decenzapocket.DecenzaApplication"
         android:label="Decenza Pocket"
         android:icon="@drawable/icon"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:hardwareAccelerated="true"
         android:theme="@style/AppTheme">
         <activity
@@ -46,12 +48,15 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="io.github.kulitorum.decenzapocket.TOGGLE_POWER" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/power_widget_info" />
         </receiver>
+        <!-- The widget's tap. Not exported: only Pocket's own PendingIntent may switch the machine. -->
+        <receiver
+            android:name="io.github.kulitorum.decenzapocket.PowerToggleReceiver"
+            android:exported="false" />
 
         <!-- WorkManager runs the warm-up tracker as this service; Android 14 needs its type. -->
         <service

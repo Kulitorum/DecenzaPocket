@@ -16,6 +16,8 @@ public:
     void setEnabled(bool enabled);
 
     Q_INVOKABLE void playReadySound();
+    // True when the platform's notification announces Ready, so the sound is not played.
+    Q_INVOKABLE bool platformAlerts() const;
 
 signals:
     void enabledChanged();

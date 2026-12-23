@@ -60,6 +60,10 @@ PocketClient::PocketClient(QObject* parent)
     connect(&m_session, &DecenzaSession::machineChanged, this, &PocketClient::readShotPlan);
     connect(&m_session, &DecenzaSession::planChanged, this, &PocketClient::readShotPlan);
     connect(&m_session, &DecenzaSession::closed, this, &PocketClient::sessionClosed);
+    connect(&m_session, &DecenzaSession::unsupported, this, [this] {
+        forgetObservation();
+        setState(State::Outdated);
+    });
     connect(&m_session, &DecenzaSession::operationFinished, this,
             [this](const QString& operation, bool success, const QString& message) {
         if (success)
@@ -87,6 +91,7 @@ bool PocketClient::pair(const QString& text)
     const QString url = text.trimmed();
     if (!isSafeUrl(url))
         return false;
+    cancelAdmission();
     if (url != m_credentials.safeUrl) {
         m_credentials = {url, {}, {}};
         NativeBridge::saveCredentials(m_credentials);
@@ -96,12 +101,15 @@ bool PocketClient::pair(const QString& text)
     forgetMachine();
     setState(State::Connecting);
     refresh();
+    if (m_active)
+        m_poll.start();
     return true;
 }
 
 void PocketClient::unpair()
 {
     m_poll.stop();
+    cancelAdmission();
     m_credentials = {};
     NativeBridge::saveCredentials(m_credentials);
     NativeBridge::cancelReadyAlert();
@@ -109,6 +117,14 @@ void PocketClient::unpair()
     emit pairedChanged();
     emit sessionChanged();
     setState(State::Unpaired);
+}
+
+// The next link must not wait for an admission to the last one.
+void PocketClient::cancelAdmission()
+{
+    m_waitingForAdmission.clear();
+    if (QNetworkReply* reply = std::exchange(m_admissionReply, nullptr))
+        reply->abort();
 }
 
 void PocketClient::forgetMachine()
@@ -142,6 +158,7 @@ void PocketClient::setShowShotPlan(bool show)
 
 void PocketClient::setActive(bool active)
 {
+    m_active = active;
     if (!active) {
         m_poll.stop();
         m_session.close();
@@ -167,12 +184,14 @@ void PocketClient::setActive(bool active)
 
 void PocketClient::refresh()
 {
-    // An open session reports its own end through closed().
-    if (!isPaired() || m_session.isOpen())
+    // An open session reports its own end through closed(). setActive() refreshes on return.
+    if (!m_active || !isPaired() || m_session.isOpen())
         return;
     // GET / is admitted on every Decenza with Remote Web Access: it answers 200 with the
     // session's identity, or 401 while the authenticator wants a code.
     send("GET", QStringLiteral("/"), {}, [this](int status, const QByteArray& page, QNetworkReply*) {
+        if (!m_active)
+            return;  // left the foreground meanwhile
         if (status == 200) {
             const QString packageId = metaContent(page, QStringLiteral("decenza-session-package"));
             const QString hostId = metaContent(page, QStringLiteral("decenza-session-host"));
@@ -313,12 +332,13 @@ void PocketClient::admit(const std::function<void()>& onAdmitted)
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
     request.setTransferTimeout(kRequestTimeoutMs);
     QNetworkReply* reply = m_nam->get(request);
-    const QString pairedUrl = m_credentials.safeUrl;
+    m_admissionReply = reply;
     connect(reply, &QNetworkReply::finished, this, [=] {
         reply->deleteLater();
+        if (reply != m_admissionReply)
+            return;  // cancelAdmission(): unpaired or re-paired meanwhile
+        m_admissionReply = nullptr;
         const auto waiting = std::exchange(m_waitingForAdmission, {});
-        if (pairedUrl != m_credentials.safeUrl)
-            return;  // unpaired or re-paired meanwhile
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const QString admission = status == 303 ? cookieValue(reply, kAdmissionCookie) : QString();
         if (!admission.isEmpty()) {
@@ -356,7 +376,8 @@ void PocketClient::readMachine()
         m_warmup.start();
         // The session carries no average, so each platform uses the warm-ups it has seen.
         m_platformAlerts = NativeBridge::startReadyAlert(std::nullopt);
-    } else if (previous == true && m_awake == false) {
+    } else if (previous != false && m_awake == false) {
+        // Also when first seen asleep: it may have been put to sleep while Pocket was away.
         m_warmup.invalidate();
         NativeBridge::cancelReadyAlert();
         m_platformAlerts = false;

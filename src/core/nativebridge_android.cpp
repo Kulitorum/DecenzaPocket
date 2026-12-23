@@ -52,7 +52,13 @@ bool startReadyAlert(std::optional<int>)
 {
     QJniObject::callStaticMethod<void>(kPocketNative, "startWarmupTracking",
                                        "(Landroid/content/Context;)V", context().object());
-    return true;
+    return alertsOnReady();
+}
+
+bool alertsOnReady()
+{
+    return QJniObject::callStaticMethod<jboolean>(kPocketNative, "notificationsEnabled",
+                                                  "(Landroid/content/Context;)Z", context().object());
 }
 
 void cancelReadyAlert() {}  // the tracker stops itself on Sleep

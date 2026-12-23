@@ -71,7 +71,7 @@ jobs:
           version: ${{ steps.qt.outputs.version }}
           target: 'ios'
           arch: 'ios'
-          modules: 'qtshadertools qtmultimedia qtwebsockets qtimageformats qtwebview'
+          modules: 'qtshadertools qtmultimedia qtwebsockets qtimageformats qtwebview qtremoteobjects'
           cache: true
           cache-key-prefix: 'qt-ios-${{ steps.qt.outputs.version }}'
 

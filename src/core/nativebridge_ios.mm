@@ -58,6 +58,8 @@ bool startReadyAlert(std::optional<int> averageWarmupSec)
     return false;
 }
 
+bool alertsOnReady() { return false; }
+
 void cancelReadyAlert()
 {
     [bridge() cancelReadyEstimate];

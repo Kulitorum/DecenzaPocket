@@ -22,6 +22,7 @@ void saveCredentials(const PocketCredentials& credentials)
 
 void publishWidgetState(const QString&) {}
 bool startReadyAlert(std::optional<int>) { return false; }
+bool alertsOnReady() { return false; }
 void cancelReadyAlert() {}
 void recordWarmup(int) {}
 void requestNotificationPermission() {}

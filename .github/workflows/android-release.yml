@@ -69,7 +69,7 @@ jobs:
           version: ${{ steps.qt.outputs.version }}
           target: 'android'
           arch: 'android_arm64_v8a'
-          modules: 'qtshadertools qtmultimedia qtwebsockets qtimageformats qtwebview'
+          modules: 'qtshadertools qtmultimedia qtwebsockets qtimageformats qtwebview qtremoteobjects'
           install-deps: false
           cache: true
           cache-key-prefix: 'qt-android-${{ steps.qt.outputs.version }}'
@@ -249,7 +249,8 @@ jobs:
             echo "Creating release $TAG"
             gh release create "$TAG" \
               --title "DecenzaPocket $TAG" \
-              --generate-notes
+              --generate-notes \
+              || gh release view "$TAG" > /dev/null  # the iOS workflow created it first
           fi
 
           # Upload APK

@@ -40,6 +40,8 @@ public:
 signals:
     void ready();
     void closed();
+    // Decenza answers on the socket but never provided the objects Pocket needs.
+    void unsupported();
     void machineChanged();
     void appearanceChanged();
     void planChanged();
@@ -66,5 +68,6 @@ private:
     QHash<QString, QString> m_pending;  // our request ids and their operations; completions reach every client
     bool m_awaitingPong = false;
     bool m_ready = false;
+    int m_checksWithoutObjects = 0;
     quint64 m_generation = 0;  // a lost socket reports only for the session it belonged to
 };

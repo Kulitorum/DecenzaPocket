@@ -11,20 +11,11 @@ import android.widget.RemoteViews;
 
 public class PowerWidgetProvider extends AppWidgetProvider {
 
-    static final String ACTION_TOGGLE = "io.github.kulitorum.decenzapocket.TOGGLE_POWER";
-
     @Override
     public void onUpdate(Context context, AppWidgetManager manager, int[] appWidgetIds) {
         PocketNative.schedulePeriodicRefresh(context);
         for (int id : appWidgetIds)
             render(context, manager, id);
-    }
-
-    @Override
-    public void onReceive(Context context, Intent intent) {
-        super.onReceive(context, intent);
-        if (ACTION_TOGGLE.equals(intent.getAction()))
-            PocketNative.sendPower(context, !"awake".equals(PocketNative.widgetState(context)));
     }
 
     static void refreshAll(Context context) {
@@ -63,7 +54,7 @@ public class PowerWidgetProvider extends AppWidgetProvider {
             Intent open = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
             tap = PendingIntent.getActivity(context, 1, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         } else {
-            Intent toggle = new Intent(context, PowerWidgetProvider.class).setAction(ACTION_TOGGLE);
+            Intent toggle = new Intent(context, PowerToggleReceiver.class);
             tap = PendingIntent.getBroadcast(context, 0, toggle, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         }
         views.setOnClickPendingIntent(R.id.widget_root, tap);

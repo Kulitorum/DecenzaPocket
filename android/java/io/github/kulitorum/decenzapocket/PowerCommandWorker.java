@@ -12,9 +12,10 @@ import androidx.work.WorkerParameters;
 public class PowerCommandWorker extends Worker {
 
     private static final String KEY_WAKE = "wake";
+    private static final String KEY_TAP = "tap";
 
-    static Data input(boolean wake) {
-        return new Data.Builder().putBoolean(KEY_WAKE, wake).build();
+    static Data input(boolean wake, int tap) {
+        return new Data.Builder().putBoolean(KEY_WAKE, wake).putInt(KEY_TAP, tap).build();
     }
 
     public PowerCommandWorker(@NonNull Context context, @NonNull WorkerParameters params) {
@@ -26,9 +27,13 @@ public class PowerCommandWorker extends Worker {
     public Result doWork() {
         Context context = getApplicationContext();
         boolean wake = getInputData().getBoolean(KEY_WAKE, true);
-        PocketNative.publishWidgetState(context, wake ? "awake" : "asleep");  // the tap's own echo
+        int tap = getInputData().getInt(KEY_TAP, 0);
+        if (!PocketNative.isLastTap(context, tap))
+            return Result.success();  // a later tap decides
 
         PocketApi.Result result = PocketApi.power(context, wake);
+        if (!PocketNative.isLastTap(context, tap))
+            return Result.success();  // the later tap's command runs next and shows its result
         PocketNative.publishWidgetState(context, result.widgetState(wake));
         if (result.outcome == PocketApi.Outcome.OK && wake)
             PocketNative.startWarmupTracking(context);

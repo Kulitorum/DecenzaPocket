@@ -9,13 +9,19 @@ struct TogglePowerIntent: AppIntent {
     static var description = IntentDescription("Toggles the espresso machine on or off")
 
     func perform() async throws -> some IntentResult {
-        let wake = PocketStore.widgetState != "awake"
+        let wake = PocketStore.nextTapWakes
         let outcome = await PocketAPI.power(wake: wake)
         PocketStore.widgetState = PocketAPI.widgetState(outcome, awake: wake)
         if case .ok = outcome {
-            if wake, case .ok(let status) = await PocketAPI.status() {
-                ReadyEstimate.schedule(averageWarmupSec: status["averageWarmupSec"] as? Int)
-            } else if !wake {
+            if wake {
+                PocketStore.wokeAt = Date()
+                var average: Int?
+                if case .ok(let status) = await PocketAPI.status() {
+                    average = status["averageWarmupSec"] as? Int
+                }
+                ReadyEstimate.schedule(averageWarmupSec: average)
+            } else {
+                PocketStore.wokeAt = nil
                 ReadyEstimate.cancel()
             }
         }
@@ -42,8 +48,16 @@ struct PowerTimelineProvider: TimelineProvider {
         Task {
             let outcome = await PocketAPI.status()
             let state: String
-            if case .ok(let status) = outcome {
+            var refreshAt = Date().addingTimeInterval(Self.refreshInterval)
+            if case .ok(let status) = outcome, !(status["awake"] as? Bool ?? false),
+               let graceEnd = PocketStore.wokeAt?.addingTimeInterval(PocketStore.wakeGrace), graceEnd > Date() {
+                // Just woken from here and not reported yet: keep the estimate and look again.
+                state = "awake"
+                PocketStore.widgetState = state
+                refreshAt = graceEnd
+            } else if case .ok(let status) = outcome {
                 let awake = status["awake"] as? Bool ?? false
+                PocketStore.wokeAt = nil
                 if !awake { ReadyEstimate.cancel() }
                 state = PocketAPI.widgetState(outcome, awake: awake)
                 PocketStore.publishWidgetState(state, status: PocketAPI.statusText(status),
@@ -63,7 +77,7 @@ struct PowerTimelineProvider: TimelineProvider {
                                           heating: heating))
             }
             completion(Timeline(entries: entries,
-                                policy: .after(now.addingTimeInterval(Self.refreshInterval))))
+                                policy: .after(refreshAt)))
         }
     }
 }

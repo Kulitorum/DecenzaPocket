@@ -5,6 +5,7 @@
 
 #include <QElapsedTimer>
 #include <QObject>
+#include <QPointer>
 #include <QTimer>
 #include <QVariantMap>
 #include <functional>
@@ -92,6 +93,7 @@ private:
     void sessionClosed();
     void poll();
     void forgetMachine();
+    void cancelAdmission();
     void forgetObservation();
     static bool isDropped(int status);
     void setState(State state);
@@ -101,10 +103,12 @@ private:
     DecenzaSession m_session;
     bool m_sessionWasReady = false;
     QTimer m_poll;
+    bool m_active = false;
     PocketCredentials m_credentials;
     State m_state = State::Unpaired;
     QString m_signInError;
     std::vector<std::function<void()>> m_waitingForAdmission;
+    QPointer<QNetworkReply> m_admissionReply;
     std::optional<bool> m_awake;  // unset while the DE1 is not connected to Decenza
     QString m_phase;
     QVariantMap m_machine;

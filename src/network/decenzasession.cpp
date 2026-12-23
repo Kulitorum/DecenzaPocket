@@ -12,6 +12,9 @@
 
 namespace {
 
+// checkAlive() calls a connected Decenza has to provide its objects: over 24 s at Pocket's poll.
+constexpr int kMaxChecksWithoutObjects = 3;
+
 // Adapted from Qt Remote Objects examples/remoteobjects/websockets: one binary WebSocket
 // message is one chunk of the QtRO byte stream.
 class WebSocketDevice : public QIODevice {
@@ -103,6 +106,12 @@ void DecenzaSession::checkAlive()
         socketLost();
         return;
     }
+    if (m_hostSession && !m_ready && ++m_checksWithoutObjects >= kMaxChecksWithoutObjects) {
+        qWarning() << "Pocket: Decenza provides no HostSessionState or MachineControlState";
+        close();
+        emit unsupported();
+        return;
+    }
     m_awaitingPong = true;
     m_socket->ping();
 }
@@ -117,6 +126,7 @@ void DecenzaSession::close()
     ++m_generation;
     m_ready = false;
     m_awaitingPong = false;
+    m_checksWithoutObjects = 0;
     // A request close() abandons gets no completion; report it rather than drop it.
     const QHash<QString, QString> abandoned = std::exchange(m_pending, {});
     for (const QString& operation : abandoned)
@@ -138,6 +148,7 @@ void DecenzaSession::acquire()
 {
     if (!m_node || sender() != m_socket)
         return;
+    m_awaitingPong = false;  // a check during the handshake sent no ping to answer
     m_node->addClientSideConnection(new WebSocketDevice(m_socket, m_node));
     m_hostSession = m_node->acquireDynamic(QStringLiteral("HostSessionState"));
     m_machineControl = m_node->acquireDynamic(QStringLiteral("MachineControlState"));

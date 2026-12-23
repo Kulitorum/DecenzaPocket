@@ -78,8 +78,8 @@ enum PocketAPI {
             }
             switch await admit(credentials.safeUrl) {
             case .success(let admission):
+                PocketStore.replace(\.admission, of: credentials, with: admission)
                 credentials.admission = admission
-                PocketStore.credentials = credentials
             case .failure(let refused):
                 return refused.outcome
             }
@@ -92,8 +92,7 @@ enum PocketAPI {
         PocketStore.updateAdmission = nil
         guard let (status, data) = answer else { return .unreachable }
         if status == 401 {
-            credentials.session = ""
-            PocketStore.credentials = credentials
+            PocketStore.replace(\.session, of: credentials, with: "")
             return .signIn
         }
         guard (200..<300).contains(status),

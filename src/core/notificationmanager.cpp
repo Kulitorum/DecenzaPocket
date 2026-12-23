@@ -1,5 +1,7 @@
 #include "notificationmanager.h"
 
+#include "nativebridge.h"
+
 namespace {
 constexpr char kEnabledKey[] = "notifications/readySound";
 }
@@ -22,6 +24,11 @@ void NotificationManager::setEnabled(bool enabled)
         return;
     m_settings.setValue(kEnabledKey, enabled);
     emit enabledChanged();
+}
+
+bool NotificationManager::platformAlerts() const
+{
+    return NativeBridge::alertsOnReady();
 }
 
 void NotificationManager::playReadySound()

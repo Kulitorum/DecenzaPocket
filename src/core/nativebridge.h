@@ -23,6 +23,8 @@ void publishWidgetState(const QString& state);
 // The machine has just woken. Returns true when the platform alerts on Ready by
 // itself (Android's warm-up tracker), so the app must not alert a second time.
 bool startReadyAlert(std::optional<int> averageWarmupSec);
+// Whether the platform's own Ready notification reaches the user (Android, when allowed).
+bool alertsOnReady();
 // Withdraws a pending estimated-ready notification (iOS).
 void cancelReadyAlert();
 // A Sleep-to-Ready time the app saw; the estimate uses their median when Decenza sends none.

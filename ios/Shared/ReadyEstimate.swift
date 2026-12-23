@@ -8,7 +8,8 @@ enum ReadyEstimate {
 
     static func schedule(averageWarmupSec: Int?) {
         cancel()
-        guard let seconds = averageWarmupSec ?? PocketStore.localAverageWarmupSec, seconds > 0 else { return }
+        let sent = averageWarmupSec.flatMap { $0 > 0 ? $0 : nil }  // Decenza sends 0 without a history
+        guard let seconds = sent ?? PocketStore.localAverageWarmupSec, seconds > 0 else { return }
         PocketStore.readyAt = Date().addingTimeInterval(TimeInterval(seconds))
         let content = UNMutableNotificationContent()
         content.title = "Your machine should be ready"
