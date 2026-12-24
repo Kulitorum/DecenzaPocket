@@ -330,7 +330,8 @@ void PocketClient::admit(const std::function<void()>& onAdmitted)
             qWarning() << "Pocket: Decenza refused the stored link";
             setState(State::LinkRejected);
         } else {
-            qWarning() << "Pocket: admission failed, HTTP" << status << reply->errorString();
+            // Not errorString(): for an HTTP error it holds the URL, and this one is the pairing link.
+            qWarning() << "Pocket: admission failed, HTTP" << status << "network error" << int(reply->error());
             setState(State::Unreachable);
         }
     });
